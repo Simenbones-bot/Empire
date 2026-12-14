@@ -10,11 +10,15 @@ export class Game {
   // setup: kartstørrelse og frø, vanskelighetsgrad, og for nivåer også hvilke fiender (personas),
   // fiendenes start-teknologi (aiTier), landandel og egne AI-justeringer (ai).
   constructor(setup) {
-    const { cols, rows, seed, difficulty = 'normal', personas = null, aiTier = 0, land = null, ai = null, level = null } = setup;
+    const { cols, rows, seed, difficulty = 'normal', personas = null, aiTier = 0, land = null, shape = null, ai = null, level = null,
+      playerTier = 0, playerTroops = null, survive = 0, timeLimit = 0, surrender = null } = setup;
     const factionCount = personas ? personas.length + 1 : (setup.factionCount || 4);
-    this.setup = { cols, rows, seed, difficulty, factionCount, personas, aiTier, land, ai, level };
+    this.setup = { ...setup, cols, rows, seed, difficulty, factionCount, personas, aiTier, land, shape, ai, level };
     this.level = level;
-    this.map = generateMap(cols, rows, seed, factionCount, land);
+    // Oppdrag: survive = hold ut så mange sekunder, timeLimit = vinn før tiden er ute
+    this.survive = survive; this.timeLimit = timeLimit;
+    this.surrender = surrender || CONFIG.surrenderShare;   // andel land som får fiendene til å overgi seg
+    this.map = generateMap(cols, rows, seed, factionCount, { land, shape });
     this.tiles = this.map.tiles;
     this.bases = this.map.bases.map(id => this.tiles[id]);
     this.diff = { ...DIFFICULTY[difficulty], ...(ai || {}) };
@@ -29,9 +33,10 @@ export class Game {
     this.factions = lineup.map((f, i) => ({
       ...f, id: i, ai: i !== 0, alive: true,
       military: i === 0 ? 0.5 : PERSONAS[f.persona].military + (Math.random() - 0.5) * 0.08, // andel til militær
-      tier: i === 0 ? 0 : aiTier, research: 0, income: 0, tiles: 0, bases: 0, troopTotal: 0,
+      tier: i === 0 ? playerTier : aiTier, research: 0, income: 0, tiles: 0, bases: 0, troopTotal: 0,
       kills: 0, losses: 0, peakTiles: 1, rally: -1, rallyTimer: 0,
     }));
+    if (playerTroops) this.capitalOf(this.factions[0]).troops = playerTroops;
     this.recount();
   }
 
@@ -489,8 +494,16 @@ export class Game {
     if (!p.alive) { this.over = { win: false, reason: 'Hovedstaden din falt, og riket gikk i oppløsning.' }; return; }
     const aiAlive = this.factions.filter(f => f.ai && f.alive);
     if (aiAlive.length === 0) { this.over = { win: true, reason: 'Alle fiendens hovedsteder er dine!' }; return; }
-    if (p.tiles >= this.map.landCount * CONFIG.surrenderShare) {
+    if (p.tiles >= this.map.landCount * this.surrender) {
       this.over = { win: true, reason: 'Du kontrollerer kontinentet. Fiendene overgir seg!' };
+      return;
+    }
+    if (this.survive && this.time >= this.survive) {
+      this.over = { win: true, survived: true, reason: `Du holdt ut i ${Math.round(this.survive / 60)} minutter! Fiendene gir opp.` };
+      return;
+    }
+    if (this.timeLimit && this.time >= this.timeLimit) {
+      this.over = { win: false, reason: 'Tiden er ute. Fiendene rakk å samle seg.' };
     }
   }
 }

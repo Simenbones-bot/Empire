@@ -34,15 +34,59 @@ function valueNoise(rng, cols, rows, scale) {
   };
 }
 
-export function generateMap(cols, rows, seed, factionCount, landFraction = null) {
-  for (let attempt = 0; attempt < 40; attempt++) {
-    const m = tryGenerate(cols, rows, seed + attempt * 7919, factionCount, landFraction ?? CONFIG.landFraction);
+// ---------- Kartformer ----------
+// Hver form gir en maske (høyere = mer land) for et punkt (nx, ny) i [-0.5, 0.5], der ny = -0.5 er toppen.
+// starts = foretrukne startpunkter for spilleren og fiendene, i samme koordinater.
+const blob = (nx, ny, cx, cy, rx, ry) => 1 - Math.hypot((nx - cx) / rx, (ny - cy) / ry);
+export const SHAPES = {
+  // Øyriket over sundet: fastland nederst, en stor øy øverst, et smalt sund imellom
+  strait: {
+    mask: (nx, ny) => Math.max(blob(nx, ny, 0, 0.24, 0.62, 0.3), blob(nx, ny, 0.02, -0.33, 0.5, 0.2)),
+    water: (nx, ny) => ny > -0.2 && ny < -0.03,
+    starts: [[-0.15, 0.4], [0.05, -0.36], [0.3, 0.08], [-0.3, 0.05]],
+  },
+  // Øygruppe: fire øyer med smale sund imellom
+  islands: {
+    mask: (nx, ny) => Math.max(blob(nx, ny, -0.24, 0.25, 0.3, 0.27), blob(nx, ny, 0.25, 0.25, 0.3, 0.27),
+      blob(nx, ny, -0.24, -0.25, 0.3, 0.27), blob(nx, ny, 0.25, -0.25, 0.3, 0.27)),
+    water: (nx, ny) => Math.abs(nx) < 0.06 || Math.abs(ny) < 0.05,
+    starts: [[-0.25, 0.3], [0.26, -0.3], [0.26, 0.3], [-0.25, -0.3]],
+  },
+  // Landbro: to landmasser bundet sammen av et smalt eid i midten
+  isthmus: {
+    mask: (nx, ny) => Math.max(blob(nx, ny, 0, -0.27, 0.62, 0.25), blob(nx, ny, 0, 0.27, 0.62, 0.25),
+      Math.abs(nx - 0.03) < 0.09 && Math.abs(ny) < 0.12 ? 0.6 : -1),
+    water: (nx, ny) => Math.abs(ny) < 0.05 && Math.abs(nx - 0.03) > 0.09,
+    starts: [[0, 0.4], [0, -0.4], [-0.3, -0.2], [0.3, 0.2]],
+  },
+  // Innhav: land i en ring rundt et hav, med snarveier over vannet
+  ring: {
+    mask: (nx, ny) => 1 - Math.abs(Math.hypot(nx / 0.5, ny / 0.5) - 0.66) / 0.24,
+    water: (nx, ny) => Math.hypot(nx / 0.5, ny / 0.5) < 0.38,
+    starts: [[0, 0.42], [0, -0.42], [-0.36, 0], [0.36, 0]],
+  },
+  // Fjellkjeden: et kontinent delt av fjell på tvers, med to pass
+  ridge: {
+    mask: (nx, ny) => blob(nx, ny, 0, 0, 0.62, 0.56),
+    water: () => false,
+    ridge: (nx, ny) => Math.abs(ny) < 0.07 && Math.abs(Math.abs(nx) - 0.22) > 0.07,
+    starts: [[0, 0.4], [0, -0.4], [-0.3, -0.25], [0.3, 0.25]],
+  },
+};
+
+// opts: { land, shape } (eller bare et tall for landandel, som før)
+export function generateMap(cols, rows, seed, factionCount, opts = null) {
+  if (typeof opts === 'number' || opts == null) opts = { land: opts };
+  const landFraction = opts.land ?? CONFIG.landFraction;
+  const shape = opts.shape ? SHAPES[opts.shape] : null;
+  for (let attempt = 0; attempt < 60; attempt++) {
+    const m = tryGenerate(cols, rows, seed + attempt * 7919, factionCount, landFraction, shape);
     if (m) return m;
   }
   throw new Error('Klarte ikke å lage kart');
 }
 
-function tryGenerate(cols, rows, seed, factionCount, landFraction) {
+function tryGenerate(cols, rows, seed, factionCount, landFraction, shape) {
   const rng = makeRng(seed);
   const n1 = valueNoise(rng, cols, rows, 3.2);
   const n2 = valueNoise(rng, cols, rows, 1.6);
@@ -54,8 +98,17 @@ function tryGenerate(cols, rows, seed, factionCount, landFraction) {
       const r = row;
       const nx = (col + 0.5) / cols - 0.5, ny = (row + 0.5) / rows - 0.5;
       const falloff = Math.sqrt(nx * nx * 2.2 + ny * ny * 2.2);
-      const h = n1(col, row) * 0.7 + n2(col, row) * 0.3 - falloff * 0.75;
-      const t = { id: tiles.length, col, row, q, r, h, land: false, terrain: 'plains',
+      const noise = n1(col, row) * 0.7 + n2(col, row) * 0.3;
+      let h = noise - falloff * 0.75;
+      let elev = h;
+      if (shape) {
+        // Formen bestemmer hvor landet ligger; støyen gir kystene liv. Terrenget følger bare støyen.
+        h = shape.mask(nx, ny) + (noise - 0.5) * 0.55;
+        if (shape.water(nx, ny)) h = -9;
+        if (col === 0 || row === 0 || col === cols - 1 || row === rows - 1) h -= 0.4;
+        elev = noise + (shape.ridge && shape.ridge(nx, ny) ? 2 : 0);
+      }
+      const t = { id: tiles.length, col, row, q, r, h, elev, nx, ny, land: false, terrain: 'plains',
         owner: -1, troops: 0, capital: false, base: null, prov: -1, neighbors: [], landNeighbors: [], coastal: false };
       tiles.push(t);
       byKey.set(q + ',' + r, t);
@@ -63,7 +116,7 @@ function tryGenerate(cols, rows, seed, factionCount, landFraction) {
   }
   // Velg terskel slik at ønsket andel blir land
   const sorted = tiles.map(t => t.h).sort((a, b) => b - a);
-  const thr = sorted[Math.floor(tiles.length * landFraction)];
+  const thr = shape ? 0 : sorted[Math.floor(tiles.length * landFraction)];
   for (const t of tiles) t.land = t.h > thr;
 
   // Naboer (indeks = kant-retning)
@@ -75,7 +128,7 @@ function tryGenerate(cols, rows, seed, factionCount, landFraction) {
   }
   // Fjern innsjøer på én rute (gjør dem til land) for et ryddigere kart
   for (const t of tiles) {
-    if (!t.land && t.neighbors.every(id => id >= 0 && tiles[id].land)) t.land = true;
+    if (!t.land && t.h > -9 && t.neighbors.every(id => id >= 0 && tiles[id].land)) t.land = true;
   }
   for (const t of tiles) {
     t.landNeighbors = t.neighbors.filter(id => id >= 0 && tiles[id].land);
@@ -96,18 +149,32 @@ function tryGenerate(cols, rows, seed, factionCount, landFraction) {
     comps.push(list);
   }
   comps.sort((a, b) => b.length - a.length);
+  if (shape) {
+    // Bitte små skjær uten plass til en provins blir hav
+    for (const c of comps) if (c.length < 4) for (const id of c) tiles[id].land = false;
+    for (const t of tiles) {
+      t.landNeighbors = t.neighbors.filter(id => id >= 0 && tiles[id].land);
+      t.coastal = t.land && t.neighbors.some(id => id < 0 || !tiles[id].land);
+    }
+  }
   const landCount = tiles.filter(t => t.land).length;
   const main = comps[0];
-  if (!main || main.length < landCount * 0.6 || main.length < factionCount * 8) return null;
+  if (!shape && (!main || main.length < landCount * 0.6 || main.length < factionCount * 8)) return null;
+  if (shape && landCount < factionCount * 12) return null;
 
   // Terreng: de høyeste områdene blir fjell og høyland, skog i egne belter, resten slette.
   const n3 = valueNoise(rng, cols, rows, 2.4);
   const land = tiles.filter(t => t.land);
-  const byH = land.map(t => t.h).sort((a, b) => b - a);
+  const byH = land.map(t => t.elev).sort((a, b) => b - a);
   const mThr = byH[Math.floor(land.length * 0.1)], hThr = byH[Math.floor(land.length * 0.24)];
   for (const t of land) {
     const f = n3(t.col, t.row);
-    t.terrain = t.h > mThr ? 'mountain' : t.h > hThr ? 'hills' : f > 0.58 ? 'forest' : 'plains';
+    t.terrain = t.elev > mThr ? 'mountain' : t.elev > hThr ? 'hills' : f > 0.58 ? 'forest' : 'plains';
+    if (shape && shape.ridge) {
+      // Fjellkjeden er alltid fjell; passene er åpne sletter
+      if (shape.ridge(t.nx, t.ny)) t.terrain = 'mountain';
+      else if (Math.abs(t.ny) < 0.07) t.terrain = 'plains';
+    }
   }
 
   // Startposisjoner: lengst mulig fra hverandre på hovedkontinentet (BFS-avstand)
@@ -119,6 +186,20 @@ function tryGenerate(cols, rows, seed, factionCount, landFraction) {
     return d;
   };
   const starts = [];
+  if (shape) {
+    // Formene har faste startområder: nærmeste landrute til hvert foretrukne punkt
+    for (let f = 0; f < factionCount; f++) {
+      const [sx, sy] = shape.starts[f];
+      let best = -1, bd = Infinity;
+      for (const t of land) {
+        if (starts.some(id => hexDistance(tiles[id], t) < 5)) continue;
+        const d = (t.nx - sx) ** 2 + (t.ny - sy) ** 2 + (t.coastal ? 0.002 : 0);
+        if (d < bd) { bd = d; best = t.id; }
+      }
+      if (best < 0) return null;
+      starts.push(best);
+    }
+  } else {
   starts.push(main[Math.floor(rng() * main.length)]);
   const d0 = bfs(starts[0]);
   starts[0] = main.reduce((best, id) => (d0.get(id) > d0.get(best) ? id : best), main[0]);
@@ -133,6 +214,7 @@ function tryGenerate(cols, rows, seed, factionCount, landFraction) {
     if (bestScore < 5) return null;
     starts.push(best);
     dists.push(bfs(best));
+  }
   }
   for (const id of starts) if (tiles[id].terrain === 'mountain') tiles[id].terrain = 'hills';
 
@@ -211,6 +293,12 @@ function tryGenerate(cols, rows, seed, factionCount, landFraction) {
   }
   // Ingen hovedstad i en blindvei: minst to naboer over land
   if (starts.some(id => adj.get(id).filter(e => !e.sea).length < 2)) return null;
+  // Alle baser må kunne nås (over land eller sjø), ellers kan nivået ikke vinnes
+  {
+    const seen = new Set([bases[0]]), queue = [bases[0]];
+    for (let i = 0; i < queue.length; i++) for (const e of adj.get(queue[i])) if (!seen.has(e.to)) { seen.add(e.to); queue.push(e.to); }
+    if (seen.size < bases.length) return null;
+  }
 
   // En god start: hver hovedstad skal ha minst to byer (ikke borger) blant nabobasene, så det
   // første angrepet er lett å vinne.

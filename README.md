@@ -3,8 +3,11 @@
 Et lett og mobilvennlig strategispill: voks, forsk og erobre.
 
 ## Felttog og fri kamp
-- **Felttog:** 12 nivåer som lærer spillet bort litt etter litt: først én fredelig nabo, så flere og sterkere fiender, øyer som krever skip, fiender med teknologisk forsprang og til slutt vanskelige nivåer. Hvert nivå har et fast kart og gir 1–3 stjerner etter tiden. Nye nivåer låses opp når du vinner. Nivåene ligger i `js/levels.js` og er valgt ut med simuleringer, så vanskeligheten øker jevnt.
-- **Fri kamp:** tilfeldig kart mot tre fiender på Lett, Normal eller Vanskelig.
+- **Felttog:** 15 nivåer med ulike kart og oppdrag. Hvert nivå starter med et oppdragskort, har et fast kart og gir 1–3 stjerner. Nye nivåer låses opp når du vinner. Nivåene ligger i `js/levels.js` og er valgt ut med simuleringer, så vanskeligheten øker jevnt.
+  - **Kartformer** (`SHAPES` i `js/map.js`): kontinent, 🏔️ fjellkjede med to pass, 🌉 landbro (smalt eid), ⛵ øy over sundet (fienden på en øy, som Taiwan eller England), 🏝️ øygruppe og 🌊 innhav (land i ring rundt et hav).
+  - **Oppdrag:** vanlig erobring, ⏳ «Hold ut!» (overlev mot overmakt, stjerner etter hvor mye land du har igjen) og ⚡ «Lynkrig» (sterk start, men tidsfrist).
+  - På øykart må du eie 85 % av landet for at fiendene skal overgi seg, så du må faktisk over havet.
+- **Fri kamp:** tilfeldig kart (oftest kontinent, av og til innhav, landbro eller fjellkjede) mot tre fiender på Lett, Normal eller Vanskelig.
 - **Pause** (⏸) gir en meny med lyd, start på nytt og «Til menyen» (partiet lagres).
 
 ## Kjernen

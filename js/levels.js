@@ -3,31 +3,42 @@
 // kan spilles igjen for flere stjerner. par = sekunder for tre stjerner.
 // ai: justeringer av vanskelighetsgraden, aiTier: fiendenes start-teknologi,
 // tiles: omtrent antall ruter, land: andel land (lavere = flere øyer og mer sjø).
+// shape: kartform (se SHAPES i map.js), survive: hold ut så mange sekunder (stjerner etter hvor mye land
+// du har igjen), timeLimit: vinn før tiden er ute, playerTier: din start-teknologi.
 export const LEVELS = [
-  { name: 'Første skritt',   icon: '🌱', enemies: ['scholar'], diff: 'easy', tiles: 150, par: 150, seed: 26,
+  { id: 'forste', name: 'Første skritt', icon: '🌱', enemies: ['scholar'], diff: 'easy', tiles: 150, par: 150, seed: 26,
     ai: { aiIncome: 0.55, playerGrace: 240 },
     goal: 'Én fredelig nabo. Ta de grå basene, og ta så hovedstaden deres ★.' },
-  { name: 'Skogens vokter',  icon: '🌲', enemies: ['guardian'], diff: 'easy', tiles: 150, par: 220, seed: 1169,
+  { id: 'skogen', name: 'Skogens vokter', icon: '🌲', enemies: ['guardian'], diff: 'easy', tiles: 150, par: 220, seed: 1169,
     goal: 'Skogsfolket forsvarer seg godt. Samle en stor hær før du angriper.' },
-  { name: 'Ravnen våkner',   icon: '🗡️', enemies: ['warlord'], diff: 'normal', tiles: 150, par: 170, seed: 2208,
-    goal: 'Ravnriket angriper tidlig. Hold hovedstaden og slå tilbake.' },
-  { name: 'To naboer',       icon: '⚖️', enemies: ['scholar', 'guardian'], diff: 'easy', tiles: 170, par: 220, seed: 3182,
+  { id: 'passet', name: 'Fjellpasset', icon: '🏔️', enemies: ['warlord'], diff: 'easy', tiles: 170, par: 200, seed: 2052, shape: 'ridge',
+    goal: 'En fjellkjede deler landet. Bare to pass fører over. Hold passene og slå tilbake.' },
+  { id: 'naboer', name: 'To naboer', icon: '⚖️', enemies: ['scholar', 'guardian'], diff: 'easy', tiles: 170, par: 220, seed: 3182,
     goal: 'To riker. La dem gjerne slåss mens du vokser.' },
-  { name: 'Kappløpet',       icon: '🔬', enemies: ['scholar', 'warlord'], diff: 'normal', tiles: 170, par: 210, seed: 4169, aiTier: 1,
+  { id: 'eidet', name: 'Landbroen', icon: '🌉', enemies: ['scholar', 'guardian'], diff: 'easy', tiles: 180, par: 240, seed: 5065, shape: 'isthmus',
+    goal: 'To fiender deler nordlandet. Et smalt eid er eneste vei over land. Den som holder eidet, styrer krigen.' },
+  { id: 'ravnen', name: 'Ravnen våkner', icon: '🗡️', enemies: ['warlord'], diff: 'normal', tiles: 150, par: 170, seed: 2208,
+    goal: 'Ravnriket angriper tidlig. Hold hovedstaden og slå tilbake.' },
+  { id: 'sundet', name: 'Over sundet', icon: '⛵', enemies: ['guardian'], diff: 'normal', tiles: 180, par: 540, seed: 6052, shape: 'strait', aiTier: 1,
+    goal: 'Fienden sitter trygt på øya over sundet. Bygg opp fastlandet, forsk fram ⛵ Jern og skip og angrip med en stor hær: over halvparten går tapt på overfarten.' },
+  { id: 'kapplop', name: 'Kappløpet', icon: '🔬', enemies: ['scholar', 'warlord'], diff: 'normal', tiles: 170, par: 210, seed: 4169, aiTier: 1,
     goal: 'Fiendene har allerede Bronse. Forsk for å ta dem igjen: det går fortere når andre har funnet det før deg.' },
-  { name: 'Hele kontinentet', icon: '🗺️', enemies: ['warlord', 'scholar', 'guardian'], diff: 'easy', tiles: 180, par: 240, seed: 5013,
-    goal: 'Tre fiender. Ta en hovedstad, så blir hele riket ditt.' },
-  { name: 'Øyriket',         icon: '⛵', enemies: ['scholar', 'guardian'], diff: 'normal', tiles: 180, par: 360, seed: 6013, land: 0.5, ai: { aiIncome: 0.7 },
-    goal: 'Mye hav. Over vann trengs ⛵ Jern og skip, og overfarten koster dyrt.' },
-  { name: 'Grensekrig',      icon: '🛡️', enemies: ['warlord', 'guardian'], diff: 'normal', tiles: 170, par: 240, seed: 7117,
-    goal: 'To sterke naboer. Borger i fjellet holdes med få soldater.' },
-  { name: 'Tre konger',      icon: '👑', enemies: ['warlord', 'scholar', 'guardian'], diff: 'normal', tiles: 190, par: 480, seed: 8117,
-    goal: 'Tre jevnbyrdige riker. Lederen blir alles mål.' },
-  { name: 'Stormakt',        icon: '🏭', enemies: ['warlord', 'scholar', 'guardian'], diff: 'normal', tiles: 190, par: 540, seed: 9208, aiTier: 1,
+  { id: 'holdut', name: 'Hold ut!', icon: '⏳', enemies: ['warlord', 'scholar'], diff: 'hard', tiles: 170, par: 300, seed: 8052, shape: 'ridge',
+    survive: 300, aiTier: 1, ai: { playerBias: 3, playerGrace: 30, grace: 60, aiIncome: 1.25 },
+    goal: 'To riker har slått seg sammen mot deg. Hold ut i 5 minutter. Jo mer land du har igjen, jo flere stjerner.' },
+  { id: 'oyene', name: 'Øygruppen', icon: '🏝️', enemies: ['warlord', 'scholar'], diff: 'normal', tiles: 170, par: 330, seed: 9013, shape: 'islands',
+    playerTier: 2, aiTier: 2, ai: { aiIncome: 0.7 },
+    goal: 'Fire øyer: din, to fienders og en fri øy. Alle har skip fra start. Ta din egen øy, og kryss så sundene med store hærer.' },
+  { id: 'innhavet', name: 'Innhavet', icon: '🌊', enemies: ['warlord', 'scholar', 'guardian'], diff: 'normal', tiles: 190, par: 480, seed: 10091, shape: 'ring',
+    goal: 'Landet ligger i en ring rundt et hav. Med skip kan du ta snarveien over, men det koster.' },
+  { id: 'lynkrig', name: 'Lynkrig', icon: '⚡', enemies: ['warlord', 'scholar', 'guardian'], diff: 'normal', tiles: 180, par: 200, seed: 11052,
+    playerTier: 2, timeLimit: 420,
+    goal: 'Du har ⛵ Jern og skip fra start, men bare 7 minutter. Ta alle hovedstedene før fiendene tar deg igjen.' },
+  { id: 'stormakt', name: 'Stormakt', icon: '🏭', enemies: ['warlord', 'scholar', 'guardian'], diff: 'normal', tiles: 190, par: 540, seed: 9208, aiTier: 1,
     goal: 'Fiendene har et forsprang i teknologi. Finn balansen mellom hær og forskning.' },
-  { name: 'Jernvinter',      icon: '❄️', enemies: ['warlord', 'scholar', 'guardian'], diff: 'hard', tiles: 190, par: 480, seed: 10208,
-    goal: 'Vanskelig: fiendene er rikere og angriper tidlig.' },
-  { name: 'Keiserens prøve', icon: '🏛️', enemies: ['warlord', 'scholar', 'guardian'], diff: 'hard', tiles: 200, par: 600, seed: 11026, aiTier: 1,
+  { id: 'invasjon', name: 'Invasjonen', icon: '🏰', enemies: ['warlord', 'guardian'], diff: 'normal', tiles: 190, par: 600, seed: 13013, shape: 'strait', aiTier: 1, ai: { aiIncome: 1 },
+    goal: 'En øymakt og en nabo på fastlandet. Slå naboen først, og kryss så sundet før øymakten kommer til deg.' },
+  { id: 'keiser', name: 'Keiserens prøve', icon: '🏛️', enemies: ['warlord', 'scholar', 'guardian'], diff: 'hard', tiles: 200, par: 600, seed: 11026, aiTier: 1,
     goal: 'Den siste prøven. Vinn her, og du er en ekte keiser.' },
 ];
 
@@ -40,5 +51,8 @@ export function levelDims(tiles, w = 390, h = 470) {
 export function levelSetup(i) {
   const L = LEVELS[i];
   return { ...levelDims(L.tiles), seed: L.seed * 7919, difficulty: L.diff, personas: L.enemies, aiTier: L.aiTier || 0,
-    land: L.land || null, ai: L.ai || null, level: i };
+    land: L.land || null, shape: L.shape || null, ai: L.ai || null, level: i,
+    playerTier: L.playerTier || 0, survive: L.survive || 0, timeLimit: L.timeLimit || 0,
+    // På øykart må du faktisk over havet: å eie fastlandet er ikke nok
+    surrender: L.shape === 'strait' || L.shape === 'islands' ? 0.85 : null };
 }

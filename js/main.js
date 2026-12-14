@@ -37,8 +37,19 @@ function rankOf(points) { let r = RANKS[0]; for (const x of RANKS) if (points >=
 function nextRank(points) { return RANKS.find(x => x.at > points); }
 function starsFor(time) { return 1 + STAR_TIMES.filter(s => time <= s).length; }
 // Nivåer: tre stjerner under par-tiden, to under 1,6 × par
-function levelStars(i, time) { const par = LEVELS[i].par; return time <= par ? 3 : time <= par * 1.6 ? 2 : 1; }
-const unlockedLevel = () => Math.min(LEVELS.length - 1, LEVELS.findIndex((_, i) => !stats.levels[i]) < 0 ? LEVELS.length - 1 : LEVELS.findIndex((_, i) => !stats.levels[i]));
+// Hold ut-nivåer: stjerner etter hvor mye land du har igjen (eller tre om du vant ved erobring)
+function levelStars(i, g) {
+  const L = LEVELS[i];
+  if (L.survive && g.over.survived) { const share = g.player.tiles / g.map.landCount; return share >= 0.3 ? 3 : share >= 0.18 ? 2 : 1; }
+  return g.time <= L.par ? 3 : g.time <= L.par * 1.6 ? 2 : 1;
+}
+// Fremgang lagres per nivå-id (eldre lagring brukte nummeret i den gamle rekkefølgen)
+const OLD_ORDER = ['forste', 'skogen', 'ravnen', 'naboer', 'kapplop', null, null, null, null, 'stormakt', null, 'keiser'];
+for (const k of Object.keys(stats.levels)) {
+  if (/^\d+$/.test(k)) { const id = OLD_ORDER[+k]; if (id) stats.levels[id] = Math.max(stats.levels[id] || 0, stats.levels[k]); delete stats.levels[k]; }
+}
+const starsOf = i => stats.levels[LEVELS[i].id] || 0;
+const unlockedLevel = () => { const i = LEVELS.findIndex((_, k) => !starsOf(k)); return i < 0 ? LEVELS.length - 1 : i; };
 let selectedLevel = unlockedLevel();
 const starStr = n => `<span class="st-on">${'★'.repeat(n)}</span><span class="st-off">${'★'.repeat(3 - n)}</span>`;
 
@@ -55,7 +66,7 @@ function showStats() {
   // Nivåkartet: åpne nivåer kan velges, låste vises med hengelås
   const open = unlockedLevel();
   $('levels').innerHTML = LEVELS.map((L, i) => {
-    const st = stats.levels[i] || 0, locked = i > open;
+    const st = starsOf(i), locked = i > open;
     return `<button class="lv${locked ? ' locked' : ''}${i === selectedLevel ? ' on' : ''}${st ? ' done' : ''}" data-i="${i}" ${locked ? 'disabled' : ''}>
       <span class="lv-n">${locked ? '🔒' : i + 1}</span><span class="lv-i">${locked ? '' : L.icon}</span><small>${locked ? '' : starStr(st)}</small></button>`;
   }).join('');
@@ -107,23 +118,25 @@ function startGame(saved = null, level = null) {
     stats.played++; saveStats();
   } else {
     const { cols, rows } = gridSize();
-    game = new Game({ cols, rows, seed: (Math.random() * 1e9) | 0, difficulty });
+    // Fri kamp: oftest et kontinent, men av og til innhav, landbro eller fjellkjede for variasjon
+    const shape = [null, null, null, 'ring', 'isthmus', 'ridge'][Math.floor(Math.random() * 6)];
+    game = new Game({ cols, rows, seed: (Math.random() * 1e9) | 0, difficulty, shape });
     stats.played++; saveStats();
   }
   ais = game.factions.filter(f => f.ai).map(f => new AI(game, f.id));
   ui.selected = null; ui.reach = null; ui.drag = null; ui.inspect = null;
   showInfo();
   $('slider').value = Math.round((1 - game.player.military) * 100); updateSliderLabels();
-  paused = false; $('pause').classList.add('hidden'); document.body.classList.remove('paused');
+  paused = false; $('pause').classList.add('hidden'); $('brief').classList.add('hidden'); document.body.classList.remove('paused');
   $('menu').classList.add('hidden'); $('end').classList.add('hidden');
   $('toasts').innerHTML = '';
   unlock();
   lastTier = game.player.tier;
   hintStep = localStorage.getItem('empire.tutorialDone') || saved ? 99 : 0;
   if (game.level === 0 && !saved && game.time === 0) hintStep = 0;   // første nivå viser alltid veiledningen
-  goalUntil = 0;
-  if (hintStep >= HINTS.length && game.level != null && !saved) goalUntil = performance.now() + 7000;
   showHint();
+  // Nytt nivå: vis oppdraget på et eget kort før klokka starter
+  if (game.level != null && !saved) showBrief();
   buildRivals();
   setCompare(compareOpen);
   updateHud();
@@ -172,16 +185,31 @@ const HINTS = [
   'Trykk på den nye basen og velg ⚑ Samle her. Da går nye soldater dit av seg selv.',
   'Dra glidebryteren: mot ⚔️ gir flere soldater, mot 🔬 sterkere soldater.',
 ];
-let goalUntil = 0;   // nivåets mål vises øverst de første sekundene
+const SHAPE_NAMES = { strait: '⛵ Øy over sundet', islands: '🏝️ Øygruppe', isthmus: '🌉 Landbro', ring: '🌊 Innhav', ridge: '🏔️ Fjellkjede' };
+const PERSONA_TXT = { warlord: '🗡️ krigersk', scholar: '📜 lærd', guardian: '🐢 forsiktig' };
+function showBrief() {
+  const L = LEVELS[game.level];
+  paused = true;
+  $('brief-level').textContent = `Nivå ${game.level + 1} av ${LEVELS.length} · ${DIFFICULTY[L.diff].label}`;
+  $('brief-icon').textContent = L.icon;
+  $('brief-name').textContent = L.name;
+  $('brief-goal').textContent = L.goal;
+  const tags = [SHAPE_NAMES[L.shape] || '🗺️ Kontinent',
+    `${L.enemies.length} ${L.enemies.length === 1 ? 'fiende' : 'fiender'}: ${L.enemies.map(p => PERSONA_TXT[p]).join(', ')}`];
+  if (L.survive) tags.push(`⏳ Hold ut ${fmtTime(L.survive)}`);
+  else if (L.timeLimit) tags.push(`⚡ Tidsfrist ${fmtTime(L.timeLimit)}`);
+  else tags.push(`★★★ under ${fmtTime(L.par)}`);
+  if (L.playerTier) tags.push(`Du starter med ${TIERS[L.playerTier].icon} ${TIERS[L.playerTier].name}`);
+  if (L.aiTier && L.aiTier > (L.playerTier || 0)) tags.push(`Fiendene starter med ${TIERS[L.aiTier].icon} ${TIERS[L.aiTier].name}`);
+  $('brief-tags').innerHTML = tags.map(t => `<span>${t}</span>`).join('');
+  $('brief').classList.remove('hidden');
+}
+$('btn-brief').addEventListener('click', () => { $('brief').classList.add('hidden'); paused = false; unlock(); play('tap'); });
+
 function showHint() {
   const h = $('hint');
   if (!game || game.over) { h.classList.add('hidden'); return; }
   if (hintStep >= HINTS.length) {
-    if (game && game.level != null && performance.now() < goalUntil) {
-      const L = LEVELS[game.level];
-      h.innerHTML = `<b>${L.icon} Nivå ${game.level + 1}: ${L.name}</b><br>${L.goal}`;
-      h.classList.remove('hidden'); return;
-    }
     h.classList.add('hidden'); return;
   }
   if (hintStep === 1 && game && game.player.bases < 2) { h.classList.add('hidden'); return; }
@@ -429,7 +457,7 @@ $('btn-speed').addEventListener('click', () => {
 // Pause med meny: fortsett, lyd, start på nytt eller gå til menyen (partiet lagres)
 function setPaused(p) {
   if (!game || game.over) return;
-  paused = p;
+  paused = p || !$('brief').classList.contains('hidden');   // oppdragskortet holder spillet i ro
   $('pause').classList.toggle('hidden', !p);
   document.body.classList.toggle('paused', p);
   if (p) {
@@ -662,6 +690,13 @@ function updateHud() {
     else if (gap < 0) { race.className = 'tech-race ahead'; race.textContent = `👑 Du leder teknologien: ${-gap} nivå${gap < -1 ? 'er' : ''} foran ${top.name}.`; }
     else { race.className = 'tech-race even'; race.textContent = `⚖️ Likt med ${top.name}. Først til neste nivå får overtaket.`; }
   } else race.className = 'tech-race hidden';
+  // Oppdrag med klokke: hold ut eller vinn før tiden er ute
+  const ms = $('mission');
+  if (game.survive || game.timeLimit) {
+    const left = Math.max(0, (game.survive || game.timeLimit) - game.time);
+    ms.className = 'mission' + (game.timeLimit && left < 60 ? ' urgent' : '') + (game.survive ? ' survive' : '');
+    ms.textContent = game.survive ? `⏳ Hold ut: ${fmtTime(left)} igjen` : `⚡ ${fmtTime(left)} igjen til å ta alle hovedstedene`;
+  } else ms.className = 'mission hidden';
   if (document.body.dataset.era !== String(p.tier)) document.body.dataset.era = p.tier;
   updateCompare();
   for (const f of game.factions) {
@@ -682,11 +717,11 @@ function endGame() {
     if (!stats.best || game.time < stats.best) stats.best = game.time;
     if (L) {
       // Nivå: poeng bare for nye stjerner, så det lønner seg å spille om for tre
-      stars = levelStars(lv, game.time);
-      const prev = stats.levels[lv] || 0;
+      stars = levelStars(lv, game);
+      const prev = starsOf(lv);
       unlocked = !prev && lv + 1 < LEVELS.length;
       gained = Math.max(0, stars - prev) * DIFF_MULT[L.diff];
-      stats.levels[lv] = Math.max(prev, stars);
+      stats.levels[L.id] = Math.max(prev, stars);
     } else {
       stars = starsFor(game.time);
       gained = stars * DIFF_MULT[game.difficulty];
@@ -707,7 +742,8 @@ function endGame() {
   const promo = after !== before ? `<div class="promo">${after.icon} Ny rang: <b>${after.name}</b>!</div>` : '';
   const limits = L ? [L.par * 1.6, L.par] : STAR_TIMES;
   let tip = '';
-  if (o.win && stars < 3) tip = `Vinn på under ${fmtTime(limits[stars - 1])} for ${stars + 1} stjerner.`;
+  if (o.win && stars < 3) tip = L && L.survive && o.survived ? `Ha mer land igjen når tiden er ute (${stars === 1 ? '18' : '30'} %) for ${stars + 1} stjerner.` :
+    `Vinn på under ${fmtTime(limits[stars - 1])} for ${stars + 1} stjerner.`;
   else if (!o.win) tip = lossTip();
   if (unlocked) tip = `🔓 Nivå ${lv + 2} er låst opp: ${LEVELS[lv + 1].icon} ${LEVELS[lv + 1].name}`;
   $('end-rank').innerHTML = `${promo}<div>${gained ? `+${gained} poeng · ` : ''}${after.icon} ${after.name}${next ? ` · ${next.at - stats.points} til ${next.name}` : ''}</div><small>${tip}</small>`;
