@@ -416,6 +416,11 @@ function frame(now) {
         if (game.over) { endGame(); break; }
       }
       drainEvents();
+      // Samlingspunkt-hintet vises bare når man har en base å samle i, og forsvinner av seg selv etter en stund
+      if (hintStep === 1) {
+        $('hint').classList.toggle('hidden', game.player.bases < 2);
+        if (game.time > 120) advanceHint(1);
+      }
     }
     hudTimer -= dt;
     if (hudTimer <= 0) { hudTimer = 0.2; updateHud(); showInfo(); if (ui.selected) ui.reach = computeReach(ui.selected); }
