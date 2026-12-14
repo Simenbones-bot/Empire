@@ -56,7 +56,7 @@ function tryGenerate(cols, rows, seed, factionCount) {
       const falloff = Math.sqrt(nx * nx * 2.2 + ny * ny * 2.2);
       const h = n1(col, row) * 0.7 + n2(col, row) * 0.3 - falloff * 0.75;
       const t = { id: tiles.length, col, row, q, r, h, land: false, terrain: 'plains',
-        owner: -1, troops: 0, capital: false, neighbors: [], landNeighbors: [], seaLinks: [], coastal: false };
+        owner: -1, troops: 0, capital: false, base: null, prov: -1, neighbors: [], landNeighbors: [], coastal: false };
       tiles.push(t);
       byKey.set(q + ',' + r, t);
     }
@@ -100,34 +100,14 @@ function tryGenerate(cols, rows, seed, factionCount) {
   const main = comps[0];
   if (!main || main.length < landCount * 0.6 || main.length < factionCount * 8) return null;
 
-  // Sjøforbindelser: kystruter som når andre kystruter over maks N vannruter
-  for (const t of tiles) {
-    if (!t.coastal) continue;
-    const seen = new Map();
-    let frontier = t.neighbors.filter(id => id >= 0 && !tiles[id].land);
-    frontier.forEach(id => seen.set(id, 1));
-    const targets = new Set();
-    for (let depth = 1; depth <= CONFIG.seaMaxWater && frontier.length; depth++) {
-      const next = [];
-      for (const w of frontier) {
-        for (const nb of tiles[w].neighbors) {
-          if (nb < 0) continue;
-          const nt = tiles[nb];
-          if (nt.land) {
-            if (nb !== t.id && !t.landNeighbors.includes(nb)) targets.add(nb);
-          } else if (!seen.has(nb)) { seen.set(nb, depth + 1); next.push(nb); }
-        }
-      }
-      frontier = next;
-    }
-    t.seaLinks = [...targets];
-  }
-
-  // Terreng
-  for (const t of tiles) {
-    if (!t.land) continue;
-    const x = rng();
-    t.terrain = x < 0.1 ? 'city' : x < 0.26 ? 'hills' : x < 0.48 ? 'forest' : 'plains';
+  // Terreng: de høyeste områdene blir fjell og høyland, skog i egne belter, resten slette.
+  const n3 = valueNoise(rng, cols, rows, 2.4);
+  const land = tiles.filter(t => t.land);
+  const byH = land.map(t => t.h).sort((a, b) => b - a);
+  const mThr = byH[Math.floor(land.length * 0.1)], hThr = byH[Math.floor(land.length * 0.24)];
+  for (const t of land) {
+    const f = n3(t.col, t.row);
+    t.terrain = t.h > mThr ? 'mountain' : t.h > hThr ? 'hills' : f > 0.58 ? 'forest' : 'plains';
   }
 
   // Startposisjoner: lengst mulig fra hverandre på hovedkontinentet (BFS-avstand)
@@ -139,9 +119,7 @@ function tryGenerate(cols, rows, seed, factionCount) {
     return d;
   };
   const starts = [];
-  // Spilleren starter et tilfeldig sted, de andre så langt unna som mulig
   starts.push(main[Math.floor(rng() * main.length)]);
-  // Flytt spilleren mot en ytterkant: ta den som er lengst unna tilfeldig start
   const d0 = bfs(starts[0]);
   starts[0] = main.reduce((best, id) => (d0.get(id) > d0.get(best) ? id : best), main[0]);
   const dists = [bfs(starts[0])];
@@ -152,21 +130,138 @@ function tryGenerate(cols, rows, seed, factionCount) {
       const score = minD + rng() * 0.5;
       if (score > bestScore) { bestScore = score; best = id; }
     }
-    if (bestScore < 3) return null;
+    if (bestScore < 5) return null;
     starts.push(best);
     dists.push(bfs(best));
   }
+  for (const id of starts) if (tiles[id].terrain === 'mountain') tiles[id].terrain = 'hills';
 
-  // Nøytrale tropper
-  for (const t of tiles) {
-    if (!t.land) continue;
-    const [lo, hi] = CONFIG.neutralTroops;
-    t.troops = t.terrain === 'city' ? CONFIG.neutralCityTroops : lo + Math.floor(rng() * (hi - lo + 1));
+  // Baser: hovedstedene først, så flere baser spredt utover med minst baseSpacing ruters avstand.
+  // Høyland og fjell foretrekkes litt, så det blir borger på naturlige festningspunkter.
+  const baseDist = new Array(tiles.length).fill(Infinity);
+  const bases = [];
+  const addBase = (id) => {
+    bases.push(id);
+    const d = bfs(id);
+    for (const [k, v] of d) baseDist[k] = Math.min(baseDist[k], v);
+  };
+  starts.forEach(addBase);
+  const cand = land.map(t => ({ id: t.id, score: rng() + (t.terrain === 'mountain' ? 0.35 : t.terrain === 'hills' ? 0.25 : 0) }))
+    .sort((a, b) => b.score - a.score);
+  for (const c of cand) if (baseDist[c.id] >= CONFIG.baseSpacing) addBase(c.id);
+
+  // Provinser: hver landrute hører til nærmeste base (over land)
+  const q = [];
+  for (const t of tiles) t.prov = -1;
+  for (const id of bases) { tiles[id].prov = id; q.push(id); }
+  for (let i = 0; i < q.length; i++) {
+    const cur = tiles[q[i]];
+    for (const nb of cur.landNeighbors) if (tiles[nb].prov < 0) { tiles[nb].prov = cur.prov; q.push(nb); }
+  }
+  const provTiles = new Map(bases.map(id => [id, []]));
+  for (const t of land) provTiles.get(t.prov).push(t.id);
+
+  // Basetype og navn
+  const names = makeNames(rng);
+  for (const id of bases) {
+    const t = tiles[id];
+    const high = t.terrain === 'mountain' || t.terrain === 'hills';
+    t.base = { type: high ? 'fort' : 'town', name: names(high) };
+  }
+
+  // Veier mellom naboprovinser (over land) og sjøruter (over inntil seaMaxWater vannruter)
+  const edges = new Map();     // "a>b" -> { from, to, tiles, sea: [per steg] }
+  const adj = new Map(bases.map(id => [id, []]));
+  const link = (a, b, sea) => {
+    if (edges.has(a + '>' + b)) return;
+    const path = tilePath(tiles, a, b, sea);
+    if (!path) return;
+    edges.set(a + '>' + b, { from: a, to: b, tiles: path.tiles, sea: path.sea, seaLink: sea });
+    edges.set(b + '>' + a, { from: b, to: a, tiles: [...path.tiles].reverse(), sea: [...path.sea].reverse(), seaLink: sea });
+    adj.get(a).push({ to: b, sea }); adj.get(b).push({ to: a, sea });
+  };
+  for (const t of land) {
+    for (const nb of t.landNeighbors) if (tiles[nb].prov !== t.prov) link(t.prov, tiles[nb].prov, false);
+  }
+  for (const t of land) {
+    if (!t.coastal) continue;
+    let frontier = t.neighbors.filter(id => id >= 0 && !tiles[id].land);
+    const seen = new Set(frontier);
+    for (let depth = 1; depth <= CONFIG.seaMaxWater && frontier.length; depth++) {
+      const next = [];
+      for (const w of frontier) {
+        for (const nb of tiles[w].neighbors) {
+          if (nb < 0 || seen.has(nb)) continue;
+          seen.add(nb);
+          const nt = tiles[nb];
+          if (nt.land) {
+            if (nt.prov !== t.prov && !adj.get(t.prov).some(e => e.to === nt.prov)) link(t.prov, nt.prov, true);
+          } else next.push(nb);
+        }
+      }
+      frontier = next;
+    }
+  }
+
+  // Nøytrale garnisoner (kun i baser; resten av provinsen har ingen tropper)
+  for (const id of bases) {
+    const t = tiles[id];
+    const [lo, hi] = t.base.type === 'fort' ? CONFIG.neutralFort : CONFIG.neutralTown;
+    t.troops = lo + Math.floor(rng() * (hi - lo + 1));
   }
   starts.forEach((id, f) => {
     const t = tiles[id];
-    t.owner = f; t.capital = true; t.terrain = 'city'; t.troops = CONFIG.startTroops;
+    t.base.type = 'town';
+    t.capital = true; t.troops = CONFIG.startTroops;
+    for (const pid of provTiles.get(id)) tiles[pid].owner = f;
   });
 
-  return { cols, rows, tiles, starts, landCount };
+  return { cols, rows, tiles, starts, landCount, bases, provTiles, edges, adj };
+}
+
+// Korteste rutesti mellom to baser, gjennom de to provinsene (og vann for sjøruter).
+function tilePath(tiles, a, b, sea) {
+  const pa = tiles[a].prov, pb = tiles[b].prov;
+  const ok = t => t.land ? (t.prov === pa || t.prov === pb) : sea;
+  const dist = new Map([[a, 0]]), prev = new Map(), open = [a], done = new Set();
+  while (open.length) {
+    let bi = 0;
+    for (let i = 1; i < open.length; i++) if (dist.get(open[i]) < dist.get(open[bi])) bi = i;
+    const cur = open.splice(bi, 1)[0];
+    if (done.has(cur)) continue;
+    done.add(cur);
+    if (cur === b) break;
+    for (const nb of tiles[cur].neighbors) {
+      if (nb < 0 || done.has(nb) || !ok(tiles[nb])) continue;
+      // Hold sjøreisen kort: vann koster mer enn land
+      const w = tiles[nb].land ? 1 : 2.5;
+      const nd = dist.get(cur) + w;
+      if (!dist.has(nb) || nd < dist.get(nb)) { dist.set(nb, nd); prev.set(nb, cur); open.push(nb); }
+    }
+  }
+  if (!prev.has(b)) return null;
+  const path = [b];
+  while (path[0] !== a) path.unshift(prev.get(path[0]));
+  const seaSteps = path.slice(1).map((id, i) => !tiles[id].land || !tiles[path[i]].land);
+  if (sea && seaSteps.filter(Boolean).length > CONFIG.seaMaxWater + 1) return null;
+  if (!sea && seaSteps.some(Boolean)) return null;
+  return { tiles: path, sea: seaSteps };
+}
+
+// Originale stedsnavn satt sammen av norske ledd
+function makeNames(rng) {
+  const pre = ['Stein', 'Ulv', 'Ravn', 'Eike', 'Fjell', 'Sol', 'Myr', 'Bjørke', 'Hav', 'Vind', 'Jern', 'Gull',
+    'Kald', 'Grå', 'Lyng', 'Ørne', 'Bjørn', 'Elg', 'Rime', 'Torden', 'Sølv', 'Hvit', 'Svart', 'Furu'];
+  const town = ['vik', 'heim', 'stad', 'dal', 'nes', 'vang', 'by', 'haug', 'li', 'sund', 'mo', 'åsen'];
+  const fort = ['borg', 'skans', 'vakt', 'tind', 'berg', 'festning'];
+  const used = new Set();
+  return (isFort) => {
+    for (let k = 0; k < 30; k++) {
+      const p = pre[Math.floor(rng() * pre.length)];
+      const list = isFort ? fort : town;
+      const n = p + list[Math.floor(rng() * list.length)];
+      if (!used.has(n)) { used.add(n); return n; }
+    }
+    return 'Utpost';
+  };
 }

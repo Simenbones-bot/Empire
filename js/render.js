@@ -41,7 +41,7 @@ const GROUND = {
   plains: '#a9c46a',
   forest: '#7ea455',
   hills:  '#b9ad7f',
-  city:   '#b5c073',
+  mountain: '#a39a86',
 };
 const SAND = '#e6d39b';
 const SKIN = '#f0c8a0';
@@ -196,6 +196,45 @@ export class Renderer {
     g.strokeStyle = 'rgba(50,40,10,0.13)'; g.lineWidth = 1;
     for (const t of land) { this.hexPath(g, t.x, t.y, s); g.stroke(); }
 
+    // Provinsgrenser: tynne stiplede linjer mellom provinser
+    g.strokeStyle = 'rgba(60,40,15,0.45)'; g.lineWidth = Math.max(1, s * 0.07);
+    g.setLineDash([s * 0.16, s * 0.14]);
+    g.beginPath();
+    for (const t of land) {
+      for (let i = 0; i < 6; i++) {
+        const nb = t.neighbors[i];
+        if (nb < 0 || !game.tiles[nb].land || game.tiles[nb].prov === t.prov || nb < t.id) continue;
+        const [x1, y1] = this.corner(t.x, t.y, s * 1.01, i);
+        const [x2, y2] = this.corner(t.x, t.y, s * 1.01, (i + 1) % 6);
+        g.moveTo(x1, y1); g.lineTo(x2, y2);
+      }
+    }
+    g.stroke(); g.setLineDash([]);
+
+    // Veier mellom basene (og sjøruter som stiplede linjer over vannet)
+    const drawn = new Set();
+    for (const e of game.map.edges.values()) {
+      const key = Math.min(e.from, e.to) + '-' + Math.max(e.from, e.to);
+      if (drawn.has(key)) continue;
+      drawn.add(key);
+      const pts = e.tiles.map(id => game.tiles[id]);
+      const line = () => {
+        g.beginPath(); g.moveTo(pts[0].x, pts[0].y);
+        for (let i = 1; i < pts.length - 1; i++) {
+          const mx = (pts[i].x + pts[i + 1].x) / 2, my = (pts[i].y + pts[i + 1].y) / 2;
+          g.quadraticCurveTo(pts[i].x, pts[i].y, mx, my);
+        }
+        g.lineTo(pts[pts.length - 1].x, pts[pts.length - 1].y);
+      };
+      if (e.seaLink) {
+        g.strokeStyle = 'rgba(235,248,255,0.35)'; g.lineWidth = Math.max(1, s * 0.07);
+        g.setLineDash([s * 0.12, s * 0.22]); line(); g.stroke(); g.setLineDash([]);
+      } else {
+        g.strokeStyle = 'rgba(90,62,30,0.35)'; g.lineWidth = s * 0.2; line(); g.stroke();
+        g.strokeStyle = 'rgba(232,214,170,0.75)'; g.lineWidth = s * 0.1; line(); g.stroke();
+      }
+    }
+
     // Pynt: skog, fjell, hus og åkre. Sortert etter y så ting foran dekker ting bak.
     const props = [];
     for (const t of land) this.collectProps(t, props);
@@ -230,45 +269,58 @@ export class Renderer {
   collectProps(t, props) {
     const s = this.size, r = rngFor(t.id * 13 + 5);
     const spot = (minD, maxD) => {
-      // Hold pynten unna midten nederst, der troppetallet står
+      // Hold pynten unna midten av basene, der borg, flagg og troppetall står
       for (let k = 0; k < 8; k++) {
         const a = r() * TAU, d = minD + r() * (maxD - minD);
         const x = t.x + Math.cos(a) * d * s, y = t.y + Math.sin(a) * d * s * 0.85;
-        if (!(Math.abs(x - t.x) < s * 0.38 && y > t.y - s * 0.05)) return [x, y];
+        if (t.base && Math.abs(x - t.x) < s * 0.55 && y > t.y - s * 0.9) continue;
+        return [x, y];
       }
+      if (t.base) return null;
       return [t.x + (r() - 0.5) * s * 0.9, t.y - s * (0.3 + r() * 0.3)];
     };
+    const put = (pt, fn) => { if (pt) props.push({ y: pt[1], draw: g => fn(g, pt[0], pt[1]) }); };
+    if (t.base && t.base.type === 'town') {
+      // Hus rundt torget
+      props.push({ y: t.y - s, draw: g => {
+        g.fillStyle = 'rgba(120,100,70,0.35)';
+        g.beginPath(); g.ellipse(t.x, t.y - s * 0.1, s * 0.7, s * 0.48, 0, 0, TAU); g.fill();
+      } });
+      for (const [dx, dy] of [[-0.62, -0.25], [0.6, -0.3], [-0.48, 0.32], [0.55, 0.28], [-0.15, -0.62], [0.22, -0.66]]) {
+        const w = s * (0.18 + r() * 0.07), roof = ['#b5523b', '#9c4a2f', '#7a5a45', '#c26a43'][Math.floor(r() * 4)];
+        const x = t.x + dx * s, y = t.y + dy * s;
+        props.push({ y, draw: g => drawHouse(g, x, y, w, roof) });
+      }
+      return;
+    }
     if (t.terrain === 'forest') {
       const n = 6 + Math.floor(r() * 3);
       for (let i = 0; i < n; i++) {
-        const [x, y] = spot(0.15, 0.78), h = s * (0.32 + r() * 0.14), pine = r() < 0.55, tone = r();
-        props.push({ y, draw: g => drawTree(g, x, y, h, pine, tone) });
+        const h = s * (0.32 + r() * 0.14), pine = r() < 0.55, tone = r();
+        put(spot(0.15, 0.78), (g, x, y) => drawTree(g, x, y, h, pine, tone));
       }
     } else if (t.terrain === 'hills') {
       const n = 2 + Math.floor(r() * 2);
       for (let i = 0; i < n; i++) {
-        const [x, y] = spot(0.1, 0.6), h = s * (0.38 + r() * 0.22), w = h * (1.1 + r() * 0.4), snow = r() < 0.4;
-        props.push({ y, draw: g => drawMountain(g, x, y, w, h, snow) });
+        const h = s * (0.32 + r() * 0.16), w = h * (1.3 + r() * 0.4);
+        put(spot(0.1, 0.6), (g, x, y) => drawMountain(g, x, y, w, h, false));
       }
-    } else if (t.terrain === 'city') {
-      const n = 5 + Math.floor(r() * 3);
-      props.push({ y: t.y - s, draw: g => {
-        g.fillStyle = 'rgba(120,100,70,0.35)';
-        g.beginPath(); g.ellipse(t.x, t.y - s * 0.18, s * 0.62, s * 0.42, 0, 0, TAU); g.fill();
-      } });
+    } else if (t.terrain === 'mountain') {
+      const n = 2 + Math.floor(r() * 2);
       for (let i = 0; i < n; i++) {
-        const [x, y] = spot(0.12, 0.62), w = s * (0.17 + r() * 0.08), roof = ['#b5523b', '#9c4a2f', '#7a5a45', '#c26a43'][Math.floor(r() * 4)];
-        props.push({ y, draw: g => drawHouse(g, x, y, w, roof) });
+        const h = s * (0.6 + r() * 0.3), w = h * (1.0 + r() * 0.3);
+        put(spot(0.05, 0.55), (g, x, y) => drawMountain(g, x, y, w, h, true));
       }
     } else {
-      if (r() < 0.45) {
-        const [x, y] = spot(0.2, 0.55), w = s * (0.35 + r() * 0.2), ang = (r() - 0.5) * 0.8, col = r() < 0.5 ? '#d8c46a' : '#9cbc5a';
-        props.push({ y: y - s, draw: g => drawField(g, x, y, w, ang, col) });
+      // Sletter: åkre som viser at her er det rikt
+      const nf = 1 + Math.floor(r() * 2);
+      for (let i = 0; i < nf; i++) {
+        const pt = spot(0.15, 0.6), w = s * (0.35 + r() * 0.2), ang = (r() - 0.5) * 0.8, col = r() < 0.6 ? '#d8c46a' : '#9cbc5a';
+        if (pt) props.push({ y: pt[1] - s, draw: g => drawField(g, pt[0], pt[1], w, ang, col) });
       }
-      const n = 1 + Math.floor(r() * 2);
-      for (let i = 0; i < n; i++) {
-        const [x, y] = spot(0.3, 0.8), h = s * (0.22 + r() * 0.08);
-        props.push({ y, draw: g => drawTree(g, x, y, h, false, r()) });
+      if (r() < 0.6) {
+        const h = s * (0.22 + r() * 0.08), tone = r();
+        put(spot(0.4, 0.8), (g, x, y) => drawTree(g, x, y, h, false, tone));
       }
     }
   }
@@ -346,13 +398,25 @@ export class Renderer {
 
   // ---------- Hendelser som gir effekter ----------
   detect(game) {
-    for (const t of game.tiles) {
+    for (const t of game.bases) {
       const prev = this.prevOwner[t.id];
       if (prev !== t.owner) {
         this.prevOwner[t.id] = t.owner;
         if (t.owner >= 0) this.captureFx(t, game.factions[t.owner]);
       }
     }
+    // Feltslag på veiene
+    for (const fx of game.fx) {
+      const a = game.tiles[fx.from], b = game.tiles[fx.tile];
+      const x = a.x + (b.x - a.x) * fx.t, y = a.y + (b.y - a.y) * fx.t;
+      this.rings.push({ x, y, color: '#ffd36b', age: 0, life: 0.7, r0: this.size * 0.2, r1: this.size * 1.2 });
+      for (let i = 0; i < 16; i++) {
+        const an = Math.random() * TAU, v = this.size * (1.5 + Math.random() * 2.5);
+        this.spawn({ kind: 'spark', x, y, vx: Math.cos(an) * v, vy: Math.sin(an) * v, g: this.size * 3, life: 0.4 + Math.random() * 0.3, size: Math.max(1, this.size * 0.06), color: Math.random() < 0.5 ? '#ffd36b' : '#fff3c4' });
+      }
+      for (let i = 0; i < 4; i++) this.spawn({ kind: 'smoke', x: x + (Math.random() - 0.5) * this.size * 0.6, y, vx: 0, vy: -this.size * 0.5, life: 1.3, size: this.size * 0.15, color: '#b8a98f' });
+    }
+    game.fx.length = 0;
     for (const f of game.factions) {
       if (f.tier !== this.prevTier[f.id]) {
         this.prevTier[f.id] = f.tier;
@@ -483,15 +547,25 @@ export class Renderer {
 
     // Mørklegg ruter man ikke kan nå fra valgt rute, og pulser mulige mål
     if (sel && reach) {
-      const dim = new Path2D(), targets = new Path2D();
+      const dim = new Path2D(), mine = new Path2D();
       for (const t of game.tiles) {
-        if (!t.land || t.id === sel.id) continue;
-        if (!reach.has(t.id)) this.hexSub(dim, t.x, t.y, s * 1.01);
-        else if (t.owner !== 0) this.hexSub(targets, t.x, t.y, s * 0.86);
+        if (!t.land) continue;
+        if (t.prov === sel.id) this.hexSub(mine, t.x, t.y, s * 1.01);
+        else if (!reach.has(t.prov)) this.hexSub(dim, t.x, t.y, s * 1.01);
       }
-      ctx.fillStyle = 'rgba(5,15,30,0.38)'; ctx.fill(dim);
-      ctx.strokeStyle = `rgba(255,255,255,${0.35 + 0.25 * Math.sin(rt * 5)})`; ctx.lineWidth = 2;
-      ctx.setLineDash([4, 5]); ctx.lineDashOffset = -rt * 12; ctx.stroke(targets); ctx.setLineDash([]);
+      ctx.fillStyle = 'rgba(5,15,30,0.4)'; ctx.fill(dim);
+      ctx.fillStyle = `rgba(255,255,255,${0.1 + 0.06 * Math.sin(rt * 5)})`; ctx.fill(mine);
+      ctx.strokeStyle = `rgba(255,255,255,${0.45 + 0.25 * Math.sin(rt * 5)})`; ctx.lineWidth = 2.5;
+      ctx.setLineDash([5, 5]); ctx.lineDashOffset = -rt * 12;
+      for (const id of reach) {
+        const t = game.tiles[id];
+        ctx.beginPath(); ctx.arc(t.x, t.y, s * 0.85, 0, TAU); ctx.stroke();
+      }
+      ctx.setLineDash([]);
+    } else if (ui.inspect) {
+      const mine = new Path2D();
+      for (const t of game.tiles) if (t.land && t.prov === ui.inspect.id) this.hexSub(mine, t.x, t.y, s * 1.01);
+      ctx.fillStyle = 'rgba(255,255,255,0.12)'; ctx.fill(mine);
     }
 
     // Blink når en rute byttes eller et angrep slås tilbake
@@ -517,29 +591,45 @@ export class Renderer {
       if (!q) continue;
       ctx.beginPath(); ctx.moveTo(p.x + (q.x - p.x) * a.t, p.y + (q.y - p.y) * a.t);
       for (let i = a.seg + 1; i < a.path.length; i++) ctx.lineTo(game.tiles[a.path[i]].x, game.tiles[a.path[i]].y);
+      for (let l = a.leg + 1; l < a.route.length - 1; l++) {
+        for (const id of game.edge(a.route[l], a.route[l + 1]).tiles) ctx.lineTo(game.tiles[id].x, game.tiles[id].y);
+      }
       ctx.stroke();
     }
     ctx.setLineDash([]);
     for (const a of game.armies) {
       if (a.owner !== 0) continue;
-      const d = game.tiles[a.path[a.path.length - 1]];
+      const d = game.tiles[game.dest(a)];
       ctx.strokeStyle = 'rgba(255,255,255,0.75)'; ctx.lineWidth = 2;
       ctx.beginPath(); ctx.arc(d.x, d.y, s * (0.45 + 0.08 * Math.sin(rt * 6)), 0, TAU); ctx.stroke();
     }
 
-    // Hovedsteder med borg og vaiende flagg
-    for (const t of game.tiles) {
-      if (t.land && t.capital && t.owner >= 0) drawCastle(ctx, t.x, t.y - s * 0.3, s * 0.62, game.factions[t.owner], rt + t.id);
+    // Baser: hovedstad (stor borg), borger og byer med flagg i eierens farge
+    for (const t of game.bases) {
+      const f = t.owner >= 0 ? game.factions[t.owner] : NEUTRAL_F;
+      if (t.capital) drawCastle(ctx, t.x, t.y - s * 0.12, s * 0.82, f, rt + t.id, true);
+      else if (t.base.type === 'fort') drawCastle(ctx, t.x, t.y - s * 0.12, s * 0.66, f, rt + t.id, false);
+      else drawFlag(ctx, t.x, t.y - s * 0.1, s * 0.8, f, rt + t.id);
+    }
+    // Samlingspunkt
+    const rally = game.player.ai ? -1 : game.player.rally;
+    if (rally >= 0) {
+      const t = game.tiles[rally];
+      ctx.strokeStyle = `rgba(243,201,105,${0.6 + 0.3 * Math.sin(rt * 4)})`; ctx.lineWidth = 2.5;
+      ctx.setLineDash([3, 4]); ctx.lineDashOffset = rt * 8;
+      ctx.beginPath(); ctx.arc(t.x, t.y, s * 0.95, 0, TAU); ctx.stroke(); ctx.setLineDash([]);
+      ctx.font = `${Math.round(s * 0.55)}px system-ui, sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillStyle = '#f3c969'; ctx.fillText('⚑', t.x - s * 0.72, t.y - s * 0.62);
     }
 
     // Troppetall
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     const besieged = new Set(game.sieges.map(sg => sg.tile));
-    for (const t of game.tiles) {
-      if (!t.land || besieged.has(t.id)) continue;
+    for (const t of game.bases) {
+      if (besieged.has(t.id)) continue;
       const n = Math.floor(t.troops);
       const f = t.owner >= 0 ? game.factions[t.owner] : null;
-      const y = t.y + (t.capital ? s * 0.36 : s * 0.24);
+      const y = t.y + s * 0.42;
       drawBadge(ctx, t.x, y, n, Math.max(9, s * 0.42),
         f ? f.color : 'rgba(35,30,22,0.62)', f ? f.dark : 'rgba(255,255,255,0.25)', t.owner === 0 && sel === t);
     }
@@ -563,7 +653,7 @@ export class Renderer {
         }
       }
       const dOwner = t.owner >= 0 ? game.factions[t.owner] : null;
-      drawVersus(ctx, t.x, t.y + s * 0.2, Math.ceil(sg.men), Math.floor(t.troops), Math.max(9, s * 0.4),
+      drawVersus(ctx, t.x, t.y + s * 0.42, Math.ceil(sg.men), Math.floor(t.troops), Math.max(9, s * 0.4),
         f.color, dOwner ? dOwner.color : '#57534e');
     }
 
@@ -614,7 +704,7 @@ export class Renderer {
     // Valgt rute
     if (sel) {
       const pulse = 0.5 + 0.5 * Math.sin(rt * 6);
-      this.hexPath(ctx, sel.x, sel.y, s * 0.92);
+      ctx.beginPath(); ctx.arc(sel.x, sel.y, s * 0.9, 0, TAU);
       ctx.strokeStyle = `rgba(255,255,255,${0.35 + pulse * 0.3})`; ctx.lineWidth = s * 0.28; ctx.stroke();
       ctx.strokeStyle = '#fff'; ctx.lineWidth = 2.5; ctx.stroke();
     }
@@ -635,7 +725,7 @@ export class Renderer {
     const pv = drag.preview;
     const col = pv ? (pv.win ? '#4ade80' : '#f87171') : '#ffffff';
     if (drag.hover) {
-      this.hexPath(ctx, drag.hover.x, drag.hover.y, s * 0.92);
+      ctx.beginPath(); ctx.arc(drag.hover.x, drag.hover.y, s * 0.9, 0, TAU);
       ctx.fillStyle = rgba(col, 0.25); ctx.fill();
       ctx.strokeStyle = col; ctx.lineWidth = 3; ctx.stroke();
     }
@@ -772,7 +862,23 @@ function drawField(g, x, y, w, ang, col) {
   g.restore(); g.globalAlpha = 1;
 }
 
-function drawCastle(ctx, x, y, s, f, t) {
+const NEUTRAL_F = { color: '#a8a29e', dark: '#57534e', neutral: true };
+
+// Enkel by: flaggstang med vaiende flagg i eierens farge
+function drawFlag(ctx, x, y, s, f, t) {
+  const top = y - s * 0.75, fw = s * 0.42, fh = s * 0.26;
+  ctx.fillStyle = 'rgba(0,0,0,0.25)';
+  ctx.beginPath(); ctx.ellipse(x + s * 0.04, y + s * 0.02, s * 0.12, s * 0.04, 0, 0, TAU); ctx.fill();
+  ctx.strokeStyle = '#4a3826'; ctx.lineWidth = Math.max(1.2, s * 0.05);
+  ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x, top); ctx.stroke();
+  ctx.fillStyle = f.color; ctx.strokeStyle = f.dark; ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.moveTo(x, top);
+  for (let i = 1; i <= 6; i++) { const u = i / 6; ctx.lineTo(x + fw * u, top + Math.sin(t * 6 - u * 4) * fh * 0.18 * u); }
+  for (let i = 6; i >= 0; i--) { const u = i / 6; ctx.lineTo(x + fw * u, top + fh + Math.sin(t * 6 - u * 4) * fh * 0.18 * u); }
+  ctx.closePath(); ctx.fill(); ctx.stroke();
+}
+
+function drawCastle(ctx, x, y, s, f, t, star = true) {
   // s ≈ bredde. Origo midt nederst.
   const w = s, h = s * 0.55, tw = s * 0.26, th = s * 0.78;
   ctx.fillStyle = 'rgba(0,0,0,0.28)';
@@ -810,7 +916,8 @@ function drawCastle(ctx, x, y, s, f, t) {
   for (let i = 1; i <= 6; i++) { const u = i / 6; ctx.lineTo(px + fw * u, top + Math.sin(t * 6 - u * 4) * fh * 0.18 * u); }
   for (let i = 6; i >= 0; i--) { const u = i / 6; ctx.lineTo(px + fw * u, top + fh + Math.sin(t * 6 - u * 4) * fh * 0.18 * u); }
   ctx.closePath(); ctx.fill(); ctx.stroke();
-  // Stjerne på flagget
+  // Stjerne på flagget (bare hovedstaden)
+  if (!star) return;
   ctx.fillStyle = '#fff4b0';
   const sx = px + fw * 0.45, sy = top + fh / 2 + Math.sin(t * 6 - 1.8) * fh * 0.08;
   ctx.beginPath();

@@ -1,23 +1,29 @@
-// Spillogikk: økonomi, teknologi, hærer og kamp.
-import { CONFIG, TIERS, TERRAIN, DIFFICULTY, FACTIONS } from './config.js';
+// Spillogikk: økonomi, teknologi, baser, hærer og kamp.
+//
+// Kartet er delt i provinser. Hver provins har én base (by eller borg) i midten, og den som
+// eier basen, eier hele provinsen. Soldater står bare i baser eller marsjerer langs veiene
+// mellom dem, så spilleren styrer et titall knutepunkt i stedet for hver eneste rute.
+import { CONFIG, TIERS, TERRAIN, BASES, DIFFICULTY, FACTIONS } from './config.js';
 import { generateMap } from './map.js';
 
 export class Game {
   constructor({ cols, rows, seed, difficulty = 'normal', factionCount = 4 }) {
     this.map = generateMap(cols, rows, seed, factionCount);
     this.tiles = this.map.tiles;
+    this.bases = this.map.bases.map(id => this.tiles[id]);
     this.diff = DIFFICULTY[difficulty];
     this.difficulty = difficulty;
     this.time = 0;
     this.armies = [];
-    this.sieges = [];          // pågående kamper om en rute: { tile, owner, men, sea }
+    this.sieges = [];          // pågående kamper om en base: { tile, owner, men, sea }
     this.events = [];          // meldinger til UI
+    this.fx = [];              // visuelle hendelser (feltslag) til tegningen
     this.over = null;          // { win: bool, reason }
     this.factions = FACTIONS.slice(0, factionCount).map((f, i) => ({
       ...f, id: i, ai: i !== 0, alive: true,
       military: i === 0 ? 0.5 : 0.45 + Math.random() * 0.2, // andel til militær
-      tier: 0, research: 0, income: 0, tiles: 0, troopTotal: 0,
-      kills: 0, losses: 0, peakTiles: 1,
+      tier: 0, research: 0, income: 0, tiles: 0, bases: 0, troopTotal: 0,
+      kills: 0, losses: 0, peakTiles: 1, rally: -1, rallyTimer: 0,
     }));
     this.recount();
   }
@@ -28,15 +34,27 @@ export class Game {
     this.events.push({ text, kind, faction, time: this.time });
   }
 
+  // Basen som styrer ruta (alle landruter hører til en provins)
+  baseOf(tile) { return tile && tile.land && tile.prov >= 0 ? this.tiles[tile.prov] : null; }
+  provinceTiles(base) { return this.map.provTiles.get(base.id).map(id => this.tiles[id]); }
+
+  // Hva provinsen gir i inntekt per sekund
+  provinceIncome(base) {
+    let inc = BASES[base.base.type].income + (base.capital ? CONFIG.capitalIncome : 0);
+    for (const id of this.map.provTiles.get(base.id)) inc += TERRAIN[this.tiles[id].terrain].income;
+    return inc;
+  }
+
   // ---------- Økonomi ----------
   recount() {
-    for (const f of this.factions) { f.income = CONFIG.baseIncome; f.tiles = 0; f.troopTotal = 0; }
-    for (const t of this.tiles) {
-      if (!t.land || t.owner < 0) continue;
-      const f = this.factions[t.owner];
-      f.tiles++;
-      f.income += TERRAIN[t.terrain].income;
-      f.troopTotal += t.troops;
+    for (const f of this.factions) { f.income = CONFIG.baseIncome; f.tiles = 0; f.bases = 0; f.troopTotal = 0; }
+    for (const b of this.bases) {
+      if (b.owner < 0) continue;
+      const f = this.factions[b.owner];
+      f.bases++;
+      f.tiles += this.map.provTiles.get(b.id).length;
+      f.income += this.provinceIncome(b);
+      f.troopTotal += b.troops;
     }
     for (const a of this.armies) this.factions[a.owner].troopTotal += a.men;
     for (const sg of this.sieges) this.factions[sg.owner].troopTotal += sg.men;
@@ -46,12 +64,12 @@ export class Game {
     }
   }
 
-  isFrontier(t) {
-    return t.landNeighbors.some(id => this.tiles[id].owner !== t.owner) ||
-      (t.coastal && t.seaLinks.some(id => this.tiles[id].owner !== t.owner));
+  // Grenser til en base som ikke er vår?
+  isFrontier(b) {
+    return this.map.adj.get(b.id).some(e => this.tiles[e.to].owner !== b.owner);
   }
 
-  capitalOf(f) { return this.tiles.find(t => t.capital && t.owner === f.id); }
+  capitalOf(f) { return this.bases.find(t => t.capital && t.owner === f.id); }
 
   // ---------- Teknologi ----------
   maxTier() { return Math.max(...this.factions.filter(f => f.alive).map(f => f.tier)); }
@@ -60,8 +78,7 @@ export class Game {
   techCost(f) {
     const next = f.tier + 1;
     if (next >= TIERS.length) return Infinity;
-    const base = TIERS[next].cost;
-    return base * (1 - this.diffusion(f));
+    return TIERS[next].cost * (1 - this.diffusion(f));
   }
 
   diffusion(f) {
@@ -70,7 +87,7 @@ export class Game {
     const known = this.factions.filter(o => o !== f && o.alive && o.tier >= next).length;
     if (known === 0) return 0;
     if (this.maxTier() - f.tier > CONFIG.diffusionMaxGap) return 0; // for langt bak
-    return Math.min(0.6, 0.3 + 0.15 * (known - 1));
+    return Math.min(0.45, 0.25 + 0.1 * (known - 1));
   }
 
   power(owner) { return owner < 0 ? 1 : TIERS[this.factions[owner].tier].power; }
@@ -98,19 +115,54 @@ export class Game {
           else this.emit(`${T.icon} ${f.name} har nådd ${T.name}.`, 'tech', f.id);
         }
       }
-      // Nye styrker mønstres i hovedstaden og må marsjere ut til fronten
+      // Nye styrker mønstres i hovedstaden ...
       const troops = f.income * f.military * CONFIG.troopsPerIncome * dt;
       const cap = this.capitalOf(f);
       if (cap) cap.troops = Math.min(CONFIG.capitalCap, cap.troops + troops);
+      // ... og marsjerer av seg selv til samlingspunktet, om det er satt
+      f.rallyTimer -= dt;
+      if (cap && f.rally >= 0 && f.rallyTimer <= 0) {
+        f.rallyTimer = CONFIG.rallyEvery;
+        const r = this.tiles[f.rally];
+        if (r.owner !== f.id) {
+          f.rally = -1;
+          if (f.id === 0) this.emit(`⚑ Samlingspunktet ${r.base.name} er tapt. Velg et nytt.`, 'bad', 0);
+        } else if (r !== cap && cap.troops >= CONFIG.rallyMin + CONFIG.rallyKeep) {
+          const men = Math.floor(cap.troops - CONFIG.rallyKeep);
+          this.sendArmy(cap.id, r.id, f.id, men / cap.troops);
+        }
+      }
     }
 
     this.moveArmies(dt);
+    this.fieldBattles();
     this.updateSieges(dt);
     this.checkEnd();
   }
 
-  // ---------- Bevegelse ----------
-  // Dijkstra: mellomliggende ruter må være egne; siste rute kan være hva som helst.
+  setRally(owner, baseId) {
+    const f = this.factions[owner];
+    if (f.rally !== baseId) f.rallyTimer = 0;
+    f.rally = baseId;
+  }
+
+  // ---------- Veier ----------
+  edge(a, b) { return this.map.edges.get(a + '>' + b); }
+
+  // Tid (sekunder) det tar å gå et steg fra en rute til neste
+  stepTime(fromId, toId, sea) {
+    if (sea) return 1 / CONFIG.seaSpeed;
+    const t = this.tiles[toId];
+    return 1 / (CONFIG.landSpeed * TERRAIN[t.terrain].speed);
+  }
+
+  legTime(e) {
+    let s = 0;
+    for (let i = 0; i < e.tiles.length - 1; i++) s += this.stepTime(e.tiles[i], e.tiles[i + 1], e.sea[i]);
+    return s;
+  }
+
+  // Dijkstra over basene: mellomliggende baser må være egne; siste kan være hva som helst.
   search(from, owner, to = -1) {
     const canSea = this.factions[owner].tier >= CONFIG.seaTier;
     const dist = new Map([[from, 0]]);
@@ -121,75 +173,85 @@ export class Game {
       let bi = 0;
       for (let i = 1; i < open.length; i++) if (dist.get(open[i]) < dist.get(open[bi])) bi = i;
       const cur = open.splice(bi, 1)[0];
+      if (done.has(cur)) continue;
       done.add(cur);
       if (cur === to) break;
       if (cur !== from && this.tiles[cur].owner !== owner) continue;
-      const t = this.tiles[cur];
-      const relax = (nb, w, sea) => {
-        if (done.has(nb)) return;
-        const nd = dist.get(cur) + w;
-        if (!dist.has(nb) || nd < dist.get(nb)) {
-          if (!dist.has(nb)) open.push(nb);
-          dist.set(nb, nd); prev.set(nb, { id: cur, sea });
+      for (const e of this.map.adj.get(cur)) {
+        if (e.sea && !canSea) continue;
+        if (done.has(e.to)) continue;
+        const nd = dist.get(cur) + this.legTime(this.edge(cur, e.to)) + (e.sea ? 20 : 0);
+        if (!dist.has(e.to) || nd < dist.get(e.to)) {
+          dist.set(e.to, nd); prev.set(e.to, { id: cur, sea: e.sea }); open.push(e.to);
         }
-      };
-      for (const id of t.landNeighbors) relax(id, 1, false);
-      if (canSea) for (const id of t.seaLinks) relax(id, 6, true);
+      }
     }
     return prev;
   }
 
   reachable(from, owner) { return new Set(this.search(from, owner).keys()); }
 
-  findPath(from, to, owner) {
+  findRoute(from, to, owner) {
     if (from === to) return null;
     const prev = this.search(from, owner, to);
     if (!prev.has(to)) return null;
-    const path = [to]; const sea = [];
+    const route = [to]; let sea = false;
     let c = to;
-    while (c !== from) { const p = prev.get(c); sea.unshift(p.sea); path.unshift(p.id); c = p.id; }
-    return { path, sea };
+    while (c !== from) { const p = prev.get(c); if (p.sea) sea = true; route.unshift(p.id); c = p.id; }
+    return { route, sea, lastSea: prev.get(to).sea };
   }
 
-  // Send tropper. share = andel av troppene (1 = alle unntatt 1)
+  // Send tropper fra en base til en annen. share = andel av troppene (1 = alle unntatt 1)
   sendArmy(fromId, toId, owner, share = 1) {
     const src = this.tiles[fromId];
-    if (src.owner !== owner) return { ok: false, reason: 'Ikke din rute' };
-    if (!this.tiles[toId].land) return { ok: false, reason: 'Det er hav der' };
-    const route = this.findPath(fromId, toId, owner);
-    if (!route) {
+    if (!src.base || src.owner !== owner) return { ok: false, reason: 'Ikke din base' };
+    const dst = this.tiles[toId];
+    if (!dst.base) return { ok: false, reason: 'Velg en base' };
+    const r = this.findRoute(fromId, toId, owner);
+    if (!r) {
       const needSea = this.factions[owner].tier < CONFIG.seaTier;
       return { ok: false, reason: needSea ? 'Ingen vei dit. Over vann krever ⛵ Jern og skip.' : 'Ingen vei dit' };
     }
     const avail = Math.floor(src.troops) - 1;
-    const men = share >= 1 ? avail : Math.floor(src.troops * share);
+    const men = share >= 1 ? avail : Math.min(avail, Math.floor(src.troops * share));
     if (men < 1) return { ok: false, reason: 'For få soldater' };
     src.troops -= men;
-    this.armies.push({ owner, men, path: route.path, sea: route.sea, seg: 0, t: 0, landedFromSea: false,
-      x: 0, y: 0 });
-    return { ok: true, sea: route.sea.some(Boolean) };
+    const a = { owner, men, route: r.route, leg: 0, path: null, sea: null, seg: 0, t: 0, landedFromSea: false };
+    this.startLeg(a);
+    this.armies.push(a);
+    return { ok: true, sea: r.sea };
   }
+
+  startLeg(a) {
+    const e = this.edge(a.route[a.leg], a.route[a.leg + 1]);
+    a.path = e.tiles; a.sea = e.sea; a.seg = 0; a.t = 0;
+  }
+
+  dest(a) { return a.route[a.route.length - 1]; }
 
   moveArmies(dt) {
     const done = [];
     for (const a of this.armies) {
-      const isSea = a.sea[a.seg];
-      const speed = isSea ? CONFIG.seaSpeed / 2 : CONFIG.landSpeed; // sjøreiser er lengre
-      a.t += speed * dt;
+      const sea = a.sea[a.seg];
+      a.t += dt / this.stepTime(a.path[a.seg], a.path[a.seg + 1], sea);
       if (a.t < 1) continue;
-      // Ankom neste rute
       a.t = 0;
-      if (isSea) {
+      if (sea) a.wasAtSea = true;
+      a.seg++;
+      if (a.seg < a.path.length - 1) continue;
+      // Ankom en base
+      if (a.wasAtSea) {
         const surv = CONFIG.seaSurvival[this.factions[a.owner].tier] ?? 0.7;
         a.men = Math.max(0, Math.floor(a.men * surv));
-        a.landedFromSea = true;
+        a.landedFromSea = true; a.wasAtSea = false;
       } else a.landedFromSea = false;
-      a.seg++;
-      const tile = this.tiles[a.path[a.seg]];
-      const last = a.seg >= a.path.length - 1;
+      a.leg++;
+      const tile = this.tiles[a.route[a.leg]];
+      const last = a.leg >= a.route.length - 1;
       if (a.men <= 0) { done.push(a); continue; }
       if (tile.owner === a.owner) {
         if (last) { tile.troops += a.men; done.push(a); }
+        else this.startLeg(a);
         continue;
       }
       this.joinSiege(a, tile);
@@ -205,12 +267,11 @@ export class Game {
     const groups = new Map();
     const keep = [];
     for (const a of this.armies) {
-      const key = a.owner + ':' + a.path[a.seg] + ':' + a.path[a.seg + 1] + ':' + a.path[a.path.length - 1];
+      const key = a.owner + ':' + a.path[a.seg] + ':' + a.path[a.seg + 1] + ':' + this.dest(a);
       const b = groups.get(key);
-      if (b && Math.abs(b.t - a.t) < CONFIG.mergeGap && a.sea[a.seg] === b.sea[b.seg]) {
+      if (b && Math.abs(b.t - a.t) < CONFIG.mergeGap) {
         b.men += a.men;
         b.t = Math.min(b.t, a.t);
-        b.landedFromSea = b.landedFromSea && a.landedFromSea;
       } else {
         groups.set(key, a);
         keep.push(a);
@@ -219,26 +280,57 @@ export class Game {
     this.armies = keep;
   }
 
+  // Fiendtlige hærer som møtes på samme vei, kjemper i et feltslag.
+  // Ingen forsvarsbonus her, men den største hæren vinner klart (kvadratloven).
+  fieldBattles() {
+    const pos = a => (a.seg + a.t) / (a.path.length - 1);
+    for (let i = 0; i < this.armies.length; i++) {
+      const a = this.armies[i];
+      if (a.men <= 0) continue;
+      for (let j = i + 1; j < this.armies.length; j++) {
+        const b = this.armies[j];
+        if (b.men <= 0 || b.owner === a.owner) continue;
+        const ea = a.route[a.leg], eb = a.route[a.leg + 1];
+        if (b.route[b.leg] !== eb || b.route[b.leg + 1] !== ea) continue;
+        if (pos(a) + pos(b) < 1) continue;
+        const sa = a.men * this.power(a.owner), sb = b.men * this.power(b.owner);
+        const [w, l, sw, sl] = sa >= sb ? [a, b, sa, sb] : [b, a, sb, sa];
+        const left = Math.sqrt(Math.max(0, sw * sw - sl * sl)) / this.power(w.owner);
+        const wLoss = w.men - left;
+        this.factions[w.owner].losses += wLoss; this.factions[w.owner].kills += l.men;
+        this.factions[l.owner].losses += l.men; this.factions[l.owner].kills += wLoss;
+        w.men = Math.floor(left); l.men = 0;
+        this.fx.push({ kind: 'field', tile: w.path[Math.min(w.seg + 1, w.path.length - 1)], from: w.path[w.seg], t: w.t, time: this.time });
+        if (w.owner === 0) this.emit(`⚔️ Feltslag vunnet mot ${this.factions[l.owner].name}!`, 'good', l.owner);
+        else if (l.owner === 0) this.emit(`⚔️ Hæren din tapte et feltslag mot ${this.factions[w.owner].name}.`, 'bad', w.owner);
+      }
+    }
+    this.armies = this.armies.filter(a => a.men > 0);
+  }
+
   // ---------- Kamp ----------
   // Forsvareren får alltid bonus, så angriperen taper flere soldater.
+  // Terrenget under basen og basetypen ganges inn: en borg i fjellet holdes med få menn.
   defenseFactor(tile) {
-    let d = CONFIG.defenderBonus * TERRAIN[tile.terrain].defense;
+    let d = CONFIG.defenderBonus * TERRAIN[tile.terrain].defense * BASES[tile.base.type].defense;
     if (tile.capital) d *= CONFIG.capitalBonus;
     return d;
   }
 
   previewBattle(men, owner, tile, fromSea = false) {
-    const att = men * this.power(owner) * (fromSea ? CONFIG.seaLandingFactor : 1);
+    const pa = this.power(owner) * (fromSea ? CONFIG.seaLandingFactor : 1);
+    const att = men * pa;
     const def = tile.troops * this.power(tile.owner) * this.defenseFactor(tile);
-    return { att, def, win: att > def };
+    // Kampen tappes like mye styrke på begge sider: angriperen sitter igjen med (att - def) / pa
+    return { att, def, win: att > def, left: Math.max(0, Math.floor((att - def) / pa)), need: Math.ceil(def / pa) + 1 };
   }
 
-  // En hær som når en fiendtlig rute starter (eller blir med i) en kamp som varer en stund.
+  // En hær som når en fiendtlig base starter (eller blir med i) en beleiring som varer en stund.
   joinSiege(a, tile) {
     const sg = this.sieges.find(x => x.tile === tile.id && x.owner === a.owner);
     if (sg) { sg.men += a.men; sg.sea = sg.sea && a.landedFromSea; return; }
     this.sieges.push({ tile: tile.id, owner: a.owner, men: a.men, sea: a.landedFromSea, start: this.time });
-    if (tile.owner === 0 && a.owner !== 0) this.emit(`⚔️ ${this.factions[a.owner].name} angriper deg!`, 'bad', a.owner);
+    if (tile.owner === 0 && a.owner !== 0) this.emit(`⚔️ ${this.factions[a.owner].name} angriper ${tile.base.name}!`, 'bad', a.owner);
   }
 
   // Kampen tappes jevnt: hver side mister styrke i takt med motstanderen,
@@ -265,8 +357,8 @@ export class Game {
         sg.men = 0;
         tile.troops = Math.max(tile.troops, 0);
         tile.flash = { color: '#ffffff', until: this.time + 0.4 };
-        if (sg.owner === 0) this.emit('Angrepet ble slått tilbake.', 'bad', 0);
-        else if (tile.owner === 0) this.emit(`🛡️ Du holdt stand mot ${attacker.name}.`, 'good', 0);
+        if (sg.owner === 0) this.emit(`Angrepet på ${tile.base.name} ble slått tilbake.`, 'bad', 0);
+        else if (tile.owner === 0) this.emit(`🛡️ ${tile.base.name} holdt stand mot ${attacker.name}.`, 'good', 0);
       }
     }
     this.sieges = this.sieges.filter(sg => sg.men > 0);
@@ -276,7 +368,7 @@ export class Game {
     const attacker = this.factions[owner];
     const prevOwner = tile.owner;
     const defender = prevOwner >= 0 ? this.factions[prevOwner] : null;
-    tile.owner = owner;
+    for (const t of this.provinceTiles(tile)) t.owner = owner;
     tile.troops = Math.max(1, men);
     if (tile.capital && defender) {
       tile.capital = false;
@@ -285,16 +377,20 @@ export class Game {
       else this.emit(`🏰 ${attacker.name} erobret hovedstaden til ${defender.name}.`, 'info', owner);
       this.relocateCapital(defender);
     } else if (prevOwner === 0) {
-      this.emit(`${attacker.name} tok en av rutene dine.`, 'bad', owner);
+      this.emit(`${attacker.name} tok ${tile.base.name}.`, 'bad', owner);
+    } else if (owner === 0) {
+      this.emit(`${tile.base.type === 'fort' ? '🏯' : '🏘️'} Du tok ${tile.base.name}.`, 'good', 0);
     }
+    if (defender && defender.rally === tile.id) defender.rally = -1;
     tile.flash = { color: attacker.color, until: this.time + 0.6 };
   }
 
   relocateCapital(f) {
-    const cities = this.tiles.filter(t => t.owner === f.id);
-    if (!cities.length) return;
-    const best = cities.sort((x, y) => (y.terrain === 'city') - (x.terrain === 'city') || y.troops - x.troops)[0];
+    const own = this.bases.filter(t => t.owner === f.id);
+    if (!own.length) return;
+    const best = own.sort((x, y) => (y.base.type === 'town') - (x.base.type === 'town') || y.troops - x.troops)[0];
     best.capital = true;
+    if (f.rally === best.id) f.rally = -1;
   }
 
   // ---------- Slutt ----------
@@ -303,7 +399,7 @@ export class Game {
     for (const f of this.factions) {
       if (!f.alive) continue;
       const hasArmy = this.armies.some(a => a.owner === f.id) || this.sieges.some(x => x.owner === f.id);
-      if (f.tiles === 0 && !hasArmy) {
+      if (f.bases === 0 && !hasArmy) {
         f.alive = false;
         if (f.id !== 0) this.emit(`☠️ ${f.name} er utslettet!`, 'good', f.id);
       }

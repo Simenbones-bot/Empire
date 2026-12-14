@@ -226,3 +226,21 @@ h2 { margin: 0 0 6px; font-size: 32px; font-family: var(--title); font-weight: 9
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01s !important; animation-iteration-count: 1 !important; }
 }
+
+/* ---------- Infokort for valgt base (byttes med glidebryteren i bunnpanelet) ---------- */
+.ctx { height: 76px; display: flex; flex-direction: column; justify-content: center; }
+#info:not(.hidden) + #budget { display: none; }
+#info {
+  padding: 5px 8px; border-radius: 12px; background: var(--panel); border: 1px solid var(--edge);
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.35); animation: pop .2s ease-out; font-size: 12px;
+}
+.info-head { display: flex; align-items: center; gap: 8px; justify-content: space-between; }
+.info-name { min-width: 0; }
+#info-title { font-family: var(--title); font-weight: 900; font-size: 14px; color: var(--gold); display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+#info-sub { opacity: .8; font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#btn-rally { padding: 6px 10px; font-size: 12px; white-space: nowrap; flex: none; }
+#btn-rally.on { border-color: var(--gold); color: var(--gold); box-shadow: 0 0 10px rgba(243, 201, 105, 0.5); }
+.info-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; margin-top: 4px; }
+.info-stats div { background: rgba(0, 0, 0, 0.25); border-radius: 8px; padding: 2px 4px; text-align: center; white-space: nowrap; }
+.info-stats b { font-size: 13px; font-variant-numeric: tabular-nums; }
+.info-stats small { font-size: 10px; opacity: .6; }

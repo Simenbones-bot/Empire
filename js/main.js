@@ -1,5 +1,5 @@
 // Oppstart, input og brukergrensesnitt.
-import { TIERS, DIFFICULTY, CONFIG } from './config.js';
+import { TIERS, DIFFICULTY, CONFIG, TERRAIN, BASES } from './config.js';
 import { Game } from './game.js';
 import { AI } from './ai.js';
 import { Renderer } from './render.js';
@@ -10,9 +10,9 @@ const renderer = new Renderer(canvas);
 
 let game = null, ais = [], paused = false, speed = 1, share = 1;
 let demo = null, demoAis = [];   // levende kart bak menyen
-const demoUi = { selected: null, reach: null, drag: null };
+const demoUi = { selected: null, reach: null, drag: null, inspect: null };
 let difficulty = localStorage.getItem('empire.diff') || 'normal';
-const ui = { selected: null, reach: null, drag: null };
+const ui = { selected: null, reach: null, drag: null, inspect: null };
 let hintStep = 0;
 
 // ---------- Statistikk ----------
@@ -27,9 +27,9 @@ const fmtTime = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStar
 // ---------- Start ----------
 function gridSize() {
   const w = window.innerWidth, h = window.innerHeight - 230;
-  const s = Math.sqrt((w * h) / (120 * Math.sqrt(3) * 1.5));
-  const cols = Math.max(7, Math.min(18, Math.floor(w / (Math.sqrt(3) * s))));
-  const rows = Math.max(9, Math.min(18, Math.floor(h / (1.5 * s))));
+  const s = Math.sqrt((w * h) / (CONFIG.targetTiles * Math.sqrt(3) * 1.5));
+  const cols = Math.max(8, Math.min(20, Math.floor(w / (Math.sqrt(3) * s))));
+  const rows = Math.max(10, Math.min(20, Math.floor(h / (1.5 * s))));
   return { cols, rows };
 }
 
@@ -49,7 +49,8 @@ function startGame() {
   const { cols, rows } = gridSize();
   game = new Game({ cols, rows, seed: (Math.random() * 1e9) | 0, difficulty });
   ais = game.factions.filter(f => f.ai).map(f => new AI(game, f.id));
-  ui.selected = null; ui.reach = null; ui.drag = null;
+  ui.selected = null; ui.reach = null; ui.drag = null; ui.inspect = null;
+  showInfo();
   $('slider').value = 50; game.player.military = 0.5; updateSliderLabels();
   paused = false; $('btn-pause').textContent = '⏸';
   $('menu').classList.add('hidden'); $('end').classList.add('hidden');
@@ -79,8 +80,8 @@ window.addEventListener('resize', layout);
 
 // ---------- Hint for nye spillere ----------
 const HINTS = [
-  'Trykk på hovedstaden din ★ (blå), så på en grå nabo for å erobre den.',
-  'Hæren marsjerer og kampen tar litt tid. Nye soldater dukker opp i hovedstaden ★.',
+  'Trykk på hovedstaden din ★, så på en grå nabobase for å erobre provinsen.',
+  'Trykk på en egen base og velg ⚑ Samlingspunkt. Da marsjerer nye soldater dit av seg selv.',
   'Flytt glidebryteren for å velge militær eller teknologi.',
 ];
 function showHint() {
@@ -98,25 +99,37 @@ function advanceHint(step) {
 // ---------- Input ----------
 function pos(e) { return { x: e.clientX, y: e.clientY }; }
 
-function computeReach(tile) {
-  return game.reachable(tile.id, 0);
+function computeReach(base) {
+  return game.reachable(base.id, 0);
 }
 
-function select(tile) {
-  ui.selected = tile;
-  ui.reach = tile ? computeReach(tile) : null;
+// Hele provinsen er trykkflaten for basen sin, så man treffer lett med tommelen.
+function baseAt(x, y) {
+  return game.baseOf(renderer.tileAt(game, x, y));
 }
 
-// Forhåndsvisning av kamp mens man drar: «vinner» eller «taper»
+function select(base) {
+  ui.selected = base;
+  ui.reach = base ? computeReach(base) : null;
+  ui.inspect = base;
+  showInfo();
+}
+
+function inspect(base) {
+  ui.selected = null; ui.reach = null; ui.inspect = base;
+  showInfo();
+}
+
+// Forhåndsvisning av kamp mens man drar: viser om man vinner, og hvor mange som trengs
 function preview(from, to) {
   if (to.owner === 0) return null;
-  const route = game.findPath(from.id, to.id, 0);
-  if (!route) return { text: 'Ingen vei', win: false };
+  const r = game.findRoute(from.id, to.id, 0);
+  if (!r) return { text: 'Ingen vei', win: false };
   let men = share >= 1 ? Math.floor(from.troops) - 1 : Math.floor(from.troops * share);
-  const sea = route.sea[route.sea.length - 1];
-  if (route.sea.some(Boolean)) men = Math.floor(men * (CONFIG.seaSurvival[game.player.tier] ?? 0.7));
-  const pv = game.previewBattle(men, 0, to, sea);
-  return { text: pv.win ? '✓ Seier' : '✗ For svak', win: pv.win };
+  const surv = r.sea ? (CONFIG.seaSurvival[game.player.tier] ?? 0.7) : 1;
+  const pv = game.previewBattle(Math.floor(men * surv), 0, to, r.lastSea);
+  if (pv.win) return { text: `✓ Seier · ~${pv.left} igjen`, win: true };
+  return { text: `✗ Trenger ${Math.ceil(pv.need / surv)}`, win: false };
 }
 
 function trySend(from, to) {
@@ -129,11 +142,40 @@ function trySend(from, to) {
   select(null);
 }
 
+// ---------- Infokort for valgt base ----------
+function defenseText(b) { return '×' + game.defenseFactor(b).toFixed(1); }
+function showInfo() {
+  const b = ui.inspect, el = $('info');
+  if (!game || !b) { el.classList.add('hidden'); return; }
+  el.classList.remove('hidden');
+  const own = b.owner === 0;
+  const f = b.owner >= 0 ? game.factions[b.owner] : null;
+  const T = TERRAIN[b.terrain], B = BASES[b.base.type];
+  const kind = b.capital ? 'Hovedstad' : B.name;
+  $('info-title').innerHTML = `<span class="dot" style="background:${f ? f.color : '#a8a29e'}"></span>${b.capital ? '★ ' : ''}${b.base.name}`;
+  $('info-sub').textContent = `${B.icon} ${kind} i ${T.name.toLowerCase()} · ${f ? (own ? 'Ditt rike' : f.name) : 'Frie stammer'}`;
+  $('info-def').textContent = defenseText(b);
+  $('info-inc').textContent = '+' + game.provinceIncome(b).toFixed(1);
+  $('info-men').textContent = Math.floor(b.troops);
+  const rally = $('btn-rally');
+  rally.classList.toggle('hidden', !own || b.capital);
+  const isRally = game.player.rally === b.id;
+  rally.textContent = isRally ? '⚑ Samlingspunkt ✓' : '⚑ Samlingspunkt';
+  rally.classList.toggle('on', isRally);
+}
+$('btn-rally').addEventListener('click', () => {
+  const b = ui.inspect;
+  if (!game || !b || b.owner !== 0) return;
+  if (game.player.rally === b.id) { game.player.rally = -1; toast('Samlingspunkt fjernet. Nye soldater blir i hovedstaden.'); }
+  else { game.setRally(0, b.id); toast(`⚑ Nye soldater marsjerer nå til ${b.base.name}.`, 'good'); advanceHint(1); }
+  showInfo();
+});
+
 canvas.addEventListener('pointerdown', e => {
   if (!game || game.over) return;
   const p = pos(e);
-  const t = renderer.tileAt(game, p.x, p.y);
-  ui.drag = { from: t && t.owner === 0 ? t : null, down: t, x: null, y: null, moved: false, sx: p.x, sy: p.y };
+  const b = baseAt(p.x, p.y);
+  ui.drag = { from: b && b.owner === 0 ? b : null, down: b, x: null, y: null, moved: false, sx: p.x, sy: p.y };
   canvas.setPointerCapture(e.pointerId);
 });
 canvas.addEventListener('pointermove', e => {
@@ -142,8 +184,8 @@ canvas.addEventListener('pointermove', e => {
   if (Math.hypot(p.x - ui.drag.sx, p.y - ui.drag.sy) > 12) ui.drag.moved = true;
   if (ui.drag.moved && ui.drag.from) {
     ui.drag.x = p.x; ui.drag.y = p.y;
-    const t = renderer.tileAt(game, p.x, p.y);
-    ui.drag.hover = t && t.land && t !== ui.drag.from ? t : null;
+    const b = baseAt(p.x, p.y);
+    ui.drag.hover = b && b !== ui.drag.from ? b : null;
     ui.drag.preview = ui.drag.hover ? preview(ui.drag.from, ui.drag.hover) : null;
     if (ui.selected !== ui.drag.from) select(ui.drag.from);
   }
@@ -152,19 +194,19 @@ canvas.addEventListener('pointerup', e => {
   if (!ui.drag || !game) return;
   const d = ui.drag; ui.drag = null;
   const p = pos(e);
-  const t = renderer.tileAt(game, p.x, p.y);
+  const b = baseAt(p.x, p.y);
   if (d.moved && d.from) {
-    if (t && t.land && t !== d.from) trySend(d.from, t);
-    else select(null);
+    if (b && b !== d.from) trySend(d.from, b);
+    else select(d.from);
     return;
   }
-  if (!t || !t.land) { select(null); return; }
-  if (ui.selected && t !== ui.selected) {
-    if (t.owner === 0 && !ui.reach.has(t.id)) { select(t); return; }
-    trySend(ui.selected, t); return;
+  if (!b) { select(null); return; }
+  if (ui.selected && b !== ui.selected) {
+    if (b.owner === 0 && !ui.reach.has(b.id)) { select(b); return; }
+    trySend(ui.selected, b); return;
   }
-  if (t.owner === 0) select(ui.selected === t ? null : t);
-  else select(null);
+  if (b.owner === 0) select(ui.selected === b ? null : b);
+  else inspect(ui.inspect === b ? null : b);
 });
 canvas.addEventListener('pointercancel', () => { ui.drag = null; });
 
@@ -243,7 +285,7 @@ function drainEvents() {
     if (ev.text.startsWith('🏰 Du erobret hovedstaden')) banner('🏰', 'Hovedstad erobret!', ev.text.replace('🏰 ', ''), 'good');
     if (ev.text.startsWith('☠️')) banner('☠️', 'Et rike har falt', ev.text.replace('☠️ ', ''), 'good');
     if (ev.text.startsWith('⚠️')) banner('⚠️', 'Hovedstaden er tapt!', 'Hovedstaden flyttes til en annen by.', 'bad');
-    if (ev.text.includes('tok en av rutene dine')) {
+    if (ev.faction > 0 && ev.kind === 'bad' && ev.text.includes(' tok ')) {
       if (game.time - lastLossToast < 6) continue;
       lastLossToast = game.time;
     }
@@ -335,7 +377,7 @@ function updateHud() {
   for (const f of game.factions) {
     const el = $('rv-' + f.id);
     el.classList.toggle('dead', !f.alive);
-    el.querySelector('.rv-t').textContent = `${f.id === 0 ? 'Du ' : ''}${TIERS[f.tier].icon} ${f.tiles}`;
+    el.querySelector('.rv-t').textContent = `${f.id === 0 ? 'Du ' : ''}${TIERS[f.tier].icon} ${f.bases}`;
   }
 }
 
@@ -350,7 +392,7 @@ function endGame() {
   $('end-reason').textContent = o.reason;
   $('end-stats').innerHTML = `
     <div>Tid<b>${fmtTime(game.time)}</b></div>
-    <div>Størst rike<b>${p.peakTiles} ruter</b></div>
+    <div>Størst rike<b>${Math.round(p.peakTiles / game.map.landCount * 100)} % av landet</b></div>
     <div>Teknologi<b>${TIERS[p.tier].icon} ${TIERS[p.tier].name}</b></div>
     <div>Fiender drept<b>${Math.round(p.kills)}</b></div>
     <div>Egne tap<b>${Math.round(p.losses)}</b></div>
@@ -370,14 +412,13 @@ function frame(now) {
         acc -= STEP;
         game.step(STEP);
         for (const ai of ais) ai.update(STEP);
-        if (ui.selected && ui.selected.owner !== 0) select(null);
+        if (ui.selected && ui.selected.owner !== 0) inspect(ui.selected);
         if (game.over) { endGame(); break; }
       }
       drainEvents();
-      if (hintStep === 1 && game.player.tiles >= 4) advanceHint(1);
     }
     hudTimer -= dt;
-    if (hudTimer <= 0) { hudTimer = 0.2; updateHud(); if (ui.selected) ui.reach = computeReach(ui.selected); }
+    if (hudTimer <= 0) { hudTimer = 0.2; updateHud(); showInfo(); if (ui.selected) ui.reach = computeReach(ui.selected); }
     renderer.draw(game, ui);
   } else if (demo) {
     acc += dt * 2;
