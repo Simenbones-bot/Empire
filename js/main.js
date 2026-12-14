@@ -60,7 +60,7 @@ window.addEventListener('resize', layout);
 // ---------- Hint for nye spillere ----------
 const HINTS = [
   'Trykk på hovedstaden din ★ (blå), så på en grå nabo for å erobre den.',
-  'Bra! Fortsett å spre deg. Grå ruter er frie stammer og lette å ta.',
+  'Hæren marsjerer og kampen tar litt tid. Nye soldater dukker opp i hovedstaden ★.',
   'Flytt glidebryteren for å velge militær eller teknologi.',
 ];
 function showHint() {

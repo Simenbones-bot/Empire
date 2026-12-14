@@ -155,6 +155,36 @@ export class Renderer {
       }
     }
 
+    // Ruter for egne hærer på vei
+    ctx.setLineDash([4, 6]); ctx.lineWidth = 2; ctx.strokeStyle = 'rgba(255,255,255,0.45)';
+    for (const a of game.armies) {
+      if (a.owner !== 0) continue;
+      const p = game.tiles[a.path[a.seg]], q = game.tiles[a.path[a.seg + 1]];
+      if (!q) continue;
+      ctx.beginPath(); ctx.moveTo(p.x + (q.x - p.x) * a.t, p.y + (q.y - p.y) * a.t);
+      for (let i = a.seg + 1; i < a.path.length; i++) ctx.lineTo(game.tiles[a.path[i]].x, game.tiles[a.path[i]].y);
+      ctx.stroke();
+    }
+    ctx.setLineDash([]);
+
+    // Pågående kamper
+    for (const sg of game.sieges) {
+      const t = game.tiles[sg.tile], f = game.factions[sg.owner];
+      const pulse = 0.5 + 0.5 * Math.sin(game.time * 8);
+      this.hexPath(ctx, t.x, t.y, s * 0.9);
+      ctx.strokeStyle = f.color; ctx.lineWidth = 2 + pulse * 2; ctx.stroke();
+      // Kryssede sverd
+      const sx = t.x + s * 0.42, sy = t.y - s * 0.42, r = s * 0.2;
+      ctx.strokeStyle = '#fff'; ctx.lineWidth = 2.5; ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.moveTo(sx - r, sy - r); ctx.lineTo(sx + r, sy + r); ctx.moveTo(sx + r, sy - r); ctx.lineTo(sx - r, sy + r); ctx.stroke();
+      // Angriperens styrke
+      const n = Math.ceil(sg.men), bx = t.x - s * 0.45, by = t.y + s * 0.5, br = Math.max(8, s * 0.3);
+      ctx.beginPath(); ctx.arc(bx, by, br, 0, Math.PI * 2); ctx.fillStyle = f.color; ctx.fill();
+      ctx.lineWidth = 2; ctx.strokeStyle = '#fff'; ctx.stroke();
+      ctx.font = `700 ${Math.round(br * 1.0)}px system-ui, sans-serif`; ctx.fillStyle = '#fff';
+      ctx.fillText(n, bx, by);
+    }
+
     // Hærer
     for (const a of game.armies) {
       const p = game.tiles[a.path[a.seg]], q = game.tiles[a.path[a.seg + 1]];
