@@ -89,7 +89,7 @@ export class Game {
     const known = this.factions.filter(o => o !== f && o.alive && o.tier >= next).length;
     if (known === 0) return 0;
     if (this.maxTier() - f.tier > CONFIG.diffusionMaxGap) return 0; // for langt bak
-    return Math.min(0.45, 0.25 + 0.1 * (known - 1));
+    return Math.min(CONFIG.diffusionMax, CONFIG.diffusionBase + CONFIG.diffusionPerExtra * (known - 1));
   }
 
   power(owner) { return owner < 0 ? 1 : TIERS[this.factions[owner].tier].power; }

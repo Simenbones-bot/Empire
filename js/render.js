@@ -5,6 +5,8 @@
 // bare bygges på nytt når en rute bytter eier. Hver frame tegner da bare to bilder pluss
 // det som beveger seg: hærer, kamper, flagg, bølger og partikler.
 
+import { drawSettlement, roadStyle } from './era.js';
+
 const SQRT3 = Math.sqrt(3);
 const TAU = Math.PI * 2;
 const MAX_PARTICLES = 260;
@@ -120,6 +122,47 @@ export class Renderer {
     return [x + s * Math.cos(a), y + s * Math.sin(a)];
   }
 
+  // Myk linje gjennom rutene på en vei
+  roadLine(g, game, e) {
+    const pts = e.tiles.map(id => game.tiles[id]);
+    g.beginPath(); g.moveTo(pts[0].x, pts[0].y);
+    for (let i = 1; i < pts.length - 1; i++) {
+      const mx = (pts[i].x + pts[i + 1].x) / 2, my = (pts[i].y + pts[i + 1].y) / 2;
+      g.quadraticCurveTo(pts[i].x, pts[i].y, mx, my);
+    }
+    g.lineTo(pts[pts.length - 1].x, pts[pts.length - 1].y);
+  }
+
+  // Veiene følger epoken til rikene de går mellom: grusvei, brostein, jernbane, asfalt
+  drawRoads(g, game) {
+    const s = this.size, drawn = new Set();
+    const tierOf = id => { const o = game.tiles[id].owner; return o >= 0 ? game.factions[o].tier : 0; };
+    for (const e of game.map.edges.values()) {
+      const key = Math.min(e.from, e.to) + '-' + Math.max(e.from, e.to);
+      if (e.seaLink || drawn.has(key)) continue;
+      drawn.add(key);
+      const style = roadStyle(Math.min(tierOf(e.from), tierOf(e.to)));
+      const line = () => this.roadLine(g, game, e);
+      if (style === 'dirt') {
+        g.strokeStyle = 'rgba(90,62,30,0.35)'; g.lineWidth = s * 0.2; line(); g.stroke();
+        g.strokeStyle = 'rgba(232,214,170,0.75)'; g.lineWidth = s * 0.1; line(); g.stroke();
+      } else if (style === 'cobble') {
+        g.strokeStyle = 'rgba(70,62,52,0.55)'; g.lineWidth = s * 0.24; line(); g.stroke();
+        g.strokeStyle = '#b8b1a3'; g.lineWidth = s * 0.16; line(); g.stroke();
+        g.strokeStyle = 'rgba(90,82,70,0.55)'; g.lineWidth = s * 0.16; g.setLineDash([s * 0.05, s * 0.07]); line(); g.stroke(); g.setLineDash([]);
+      } else if (style === 'rail') {
+        g.strokeStyle = 'rgba(80,70,60,0.45)'; g.lineWidth = s * 0.26; line(); g.stroke();
+        g.strokeStyle = '#6b4a2b'; g.lineWidth = s * 0.24; g.setLineDash([s * 0.05, s * 0.09]); line(); g.stroke(); g.setLineDash([]);
+        g.strokeStyle = '#4b5563'; g.lineWidth = s * 0.15; line(); g.stroke();
+        g.strokeStyle = '#8a7a66'; g.lineWidth = s * 0.08; line(); g.stroke();
+      } else {
+        g.strokeStyle = 'rgba(20,20,20,0.35)'; g.lineWidth = s * 0.3; line(); g.stroke();
+        g.strokeStyle = '#4a4d52'; g.lineWidth = s * 0.24; line(); g.stroke();
+        g.strokeStyle = 'rgba(255,255,255,0.85)'; g.lineWidth = Math.max(1, s * 0.035); g.setLineDash([s * 0.12, s * 0.12]); line(); g.stroke(); g.setLineDash([]);
+      }
+    }
+  }
+
   // ---------- Statisk lag: hav, kyst og terreng ----------
   buildBase(game) {
     const { W, H, dpr } = this, s = this.size;
@@ -212,28 +255,14 @@ export class Renderer {
     }
     g.stroke(); g.setLineDash([]);
 
-    // Veier mellom basene (og sjøruter som stiplede linjer over vannet)
+    // Sjøruter som stiplede linjer over vannet (veiene på land tegnes etter epoke i buildTerritory)
     const drawn = new Set();
     for (const e of game.map.edges.values()) {
       const key = Math.min(e.from, e.to) + '-' + Math.max(e.from, e.to);
-      if (drawn.has(key)) continue;
+      if (!e.seaLink || drawn.has(key)) continue;
       drawn.add(key);
-      const pts = e.tiles.map(id => game.tiles[id]);
-      const line = () => {
-        g.beginPath(); g.moveTo(pts[0].x, pts[0].y);
-        for (let i = 1; i < pts.length - 1; i++) {
-          const mx = (pts[i].x + pts[i + 1].x) / 2, my = (pts[i].y + pts[i + 1].y) / 2;
-          g.quadraticCurveTo(pts[i].x, pts[i].y, mx, my);
-        }
-        g.lineTo(pts[pts.length - 1].x, pts[pts.length - 1].y);
-      };
-      if (e.seaLink) {
-        g.strokeStyle = 'rgba(235,248,255,0.35)'; g.lineWidth = Math.max(1, s * 0.07);
-        g.setLineDash([s * 0.12, s * 0.22]); line(); g.stroke(); g.setLineDash([]);
-      } else {
-        g.strokeStyle = 'rgba(90,62,30,0.35)'; g.lineWidth = s * 0.2; line(); g.stroke();
-        g.strokeStyle = 'rgba(232,214,170,0.75)'; g.lineWidth = s * 0.1; line(); g.stroke();
-      }
+      g.strokeStyle = 'rgba(235,248,255,0.35)'; g.lineWidth = Math.max(1, s * 0.07);
+      g.setLineDash([s * 0.12, s * 0.22]); this.roadLine(g, game, e); g.stroke(); g.setLineDash([]);
     }
 
     // Pynt: skog, fjell, hus og åkre. Sortert etter y så ting foran dekker ting bak.
@@ -281,19 +310,7 @@ export class Renderer {
       return [t.x + (r() - 0.5) * s * 0.9, t.y - s * (0.3 + r() * 0.3)];
     };
     const put = (pt, fn) => { if (pt) props.push({ y: pt[1], draw: g => fn(g, pt[0], pt[1]) }); };
-    if (t.base && t.base.type === 'town') {
-      // Hus rundt torget
-      props.push({ y: t.y - s, draw: g => {
-        g.fillStyle = 'rgba(120,100,70,0.35)';
-        g.beginPath(); g.ellipse(t.x, t.y - s * 0.1, s * 0.7, s * 0.48, 0, 0, TAU); g.fill();
-      } });
-      for (const [dx, dy] of [[-0.62, -0.25], [0.6, -0.3], [-0.48, 0.32], [0.55, 0.28], [-0.15, -0.62], [0.22, -0.66]]) {
-        const w = s * (0.18 + r() * 0.07), roof = ['#b5523b', '#9c4a2f', '#7a5a45', '#c26a43'][Math.floor(r() * 4)];
-        const x = t.x + dx * s, y = t.y + dy * s;
-        props.push({ y, draw: g => drawHouse(g, x, y, w, roof) });
-      }
-      return;
-    }
+    if (t.base) return; // basene tegnes levende etter eierens teknologinivå (se era.js)
     if (t.terrain === 'forest') {
       const n = 6 + Math.floor(r() * 3);
       for (let i = 0; i < n; i++) {
@@ -354,7 +371,8 @@ export class Renderer {
     const g = this.terr.getContext('2d');
     g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, this.terr.width, this.terr.height);
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
-    g.lineCap = 'round';
+    g.lineCap = 'round'; g.lineJoin = 'round';
+    this.drawRoads(g, game);
     for (const t of game.tiles) {
       if (!t.land || t.owner < 0) continue;
       const f = game.factions[t.owner];
@@ -394,6 +412,7 @@ export class Renderer {
   territorySig(game) {
     let h = 7;
     for (const t of game.tiles) h = (Math.imul(h, 31) + t.owner + 3) | 0;
+    for (const f of game.factions) h = (Math.imul(h, 31) + f.tier) | 0;
     return h;
   }
 
@@ -610,12 +629,18 @@ export class Renderer {
       ctx.beginPath(); ctx.arc(d.x, d.y, s * (0.45 + 0.08 * Math.sin(rt * 6)), 0, TAU); ctx.stroke();
     }
 
-    // Baser: hovedstad (stor borg), borger og byer med flagg i eierens farge
-    for (const t of game.bases) {
+    // Baser: utseendet følger eierens teknologinivå (hytter → borg → fabrikker → tårn)
+    const order = game.bases.slice().sort((a, b) => a.y - b.y);
+    for (const t of order) {
       const f = t.owner >= 0 ? game.factions[t.owner] : NEUTRAL_F;
-      if (t.capital) drawCastle(ctx, t.x, t.y - s * 0.12, s * 0.82, f, rt + t.id, true);
-      else if (t.base.type === 'fort') drawCastle(ctx, t.x, t.y - s * 0.12, s * 0.66, f, rt + t.id, false);
-      else drawFlag(ctx, t.x, t.y - s * 0.1, s * 0.8, f, rt + t.id);
+      const tier = t.owner >= 0 ? f.tier : 0;
+      const kind = t.capital ? 'capital' : t.base.type;
+      const out = drawSettlement(ctx, t.x, t.y, s, kind, tier, f, rt + t.id);
+      if (out.castle) drawCastle(ctx, t.x, t.y - s * 0.12, s * (t.capital ? 0.82 : 0.66), f, rt + t.id, t.capital);
+      else drawFlag(ctx, out.flag[0], out.flag[1], out.flag[2] / 0.75, f, rt + t.id, t.capital);
+      if (live) for (const [sx, sy] of out.smoke) {
+        if (Math.random() < gdt * 5) this.spawn({ kind: 'smoke', x: sx, y: sy, vx: s * (0.15 + Math.random() * 0.2), vy: -s * 0.5, life: 1.6, size: s * 0.07, color: '#6b6b6b' });
+      }
     }
     // Samlingspunkt
     const rally = game.player.ai ? -1 : game.player.rally;
@@ -905,7 +930,7 @@ function drawField(g, x, y, w, ang, col) {
 const NEUTRAL_F = { color: '#a8a29e', dark: '#57534e', neutral: true };
 
 // Enkel by: flaggstang med vaiende flagg i eierens farge
-function drawFlag(ctx, x, y, s, f, t) {
+function drawFlag(ctx, x, y, s, f, t, star = false) {
   const top = y - s * 0.75, fw = s * 0.42, fh = s * 0.26;
   ctx.fillStyle = 'rgba(0,0,0,0.25)';
   ctx.beginPath(); ctx.ellipse(x + s * 0.04, y + s * 0.02, s * 0.12, s * 0.04, 0, 0, TAU); ctx.fill();
@@ -916,6 +941,13 @@ function drawFlag(ctx, x, y, s, f, t) {
   for (let i = 1; i <= 6; i++) { const u = i / 6; ctx.lineTo(x + fw * u, top + Math.sin(t * 6 - u * 4) * fh * 0.18 * u); }
   for (let i = 6; i >= 0; i--) { const u = i / 6; ctx.lineTo(x + fw * u, top + fh + Math.sin(t * 6 - u * 4) * fh * 0.18 * u); }
   ctx.closePath(); ctx.fill(); ctx.stroke();
+  if (star) {
+    ctx.fillStyle = '#fff4b0';
+    const sx = x + fw * 0.45, sy = top + fh / 2 + Math.sin(t * 6 - 1.8) * fh * 0.08;
+    ctx.beginPath();
+    for (let i = 0; i < 10; i++) { const rr = i % 2 ? fh * 0.14 : fh * 0.32, a = -Math.PI / 2 + i * Math.PI / 5; ctx.lineTo(sx + rr * Math.cos(a), sy + rr * Math.sin(a)); }
+    ctx.closePath(); ctx.fill();
+  }
 }
 
 function drawCastle(ctx, x, y, s, f, t, star = true) {

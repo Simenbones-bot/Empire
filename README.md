@@ -12,6 +12,8 @@ Et lett og mobilvennlig strategispill: voks, forsk og erobre.
 - Større område gir mer ressurser, og hver base gir **forsyning**: plass til flere soldater (⚔️ 45/104 i toppen).
 - Fra 💥 Krutt river kanonene murene: borger og fjell beskytter mindre jo høyere teknologi angriperen har.
 - Fiendene har ulike personligheter (🗡️ krigersk, 📜 lærd, 🛡️ forsiktig), blir dristigere utover i spillet og går gjerne sammen mot den som leder.
+- **Epoker:** byene, borgene, veiene og grensesnittet skifter utseende med teknologinivået. Hvert rike vises i sin egen epoke: hytter og palisade, langhus og tømmerfort, steinborg, stjernefort med kanoner, teglstein og fabrikker, og glasstårn og bunkere. Veiene går fra grusvei via brostein og jernbane til asfalt.
+- Teknologi er et kappløp: spredningsrabatten er liten (12–24 %), og toppen av skjermen sier hvor langt bak eller foran du ligger.
 - Seier gir 1–3 stjerner etter hvor fort du vant, og poengene gir rang fra Høvding til Legende.
 - Nye soldater mønstres i hovedstaden. Sett et ⚑ **samlingspunkt**, så marsjerer de dit av seg selv.
 - Beleiringer tar tid, og begge sider kan sende forsterkninger mens de pågår.
@@ -45,5 +47,6 @@ og åpne http://localhost:8000.
 - `js/game.js` – økonomi, teknologi, hærer og kamp
 - `js/ai.js` – fiende-AI
 - `js/render.js` – tegning på canvas
+- `js/era.js` – bygninger og veier for hver epoke
 - `js/main.js` – input, HUD, veiledning, rang og spill-løkke
 - `js/sfx.js` – lydeffekter (WebAudio) og vibrasjon

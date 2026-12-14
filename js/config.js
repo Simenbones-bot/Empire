@@ -61,6 +61,9 @@ export const CONFIG = {
   siegeBreakPerTier: 0.22,   // ... og fjerner så stor andel av mur- og terrengbonusen per nivå
   aiMaxAttacks: 2,           // så mange angrep en AI kan starte per tenkerunde
   diffusionMaxGap: 2,        // ligger du mer enn 2 nivåer bak lederen, får du ingen spredning
+  diffusionBase: 0.12,       // rabatt når ett annet rike kjenner neste nivå ...
+  diffusionPerExtra: 0.06,   // ... og litt mer for hvert ekstra rike som kjenner det
+  diffusionMax: 0.24,
 };
 
 export const DIFFICULTY = {

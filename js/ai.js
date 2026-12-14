@@ -28,7 +28,7 @@ export class AI {
     // Ligger vi bak teknologisk og har spredning? Satse på forskning.
     const behind = g.maxTier() - f.tier;
     let m = f.baseMilitary ?? (f.baseMilitary = f.military);
-    if (behind >= 1 && g.diffusion(f) > 0) m -= 0.2;
+    if (behind >= 1 && g.diffusion(f) > 0) m -= f.persona === 'scholar' ? 0.15 : 0.08;
     // Truet av sterkere naboer? Mer militær.
     let threat = 0, mine = 0;
     for (const b of g.bases) {

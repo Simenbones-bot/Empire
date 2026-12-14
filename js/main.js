@@ -460,6 +460,18 @@ function updateHud() {
     $('tech-next').textContent = 'Høyeste nivå!'; $('tech-bar').style.width = '100%';
     $('tech-diff').classList.add('hidden');
   }
+  // Teknologikappløpet: hvor står du mot den beste fienden?
+  const rivals = game.factions.filter(f => f.ai && f.alive);
+  const top = rivals.reduce((b, f) => (!b || f.tier > b.tier || (f.tier === b.tier && f.research > b.research) ? f : b), null);
+  const race = $('tech-race');
+  if (top) {
+    const gap = top.tier - p.tier;
+    if (gap > CONFIG.diffusionMaxGap) { race.className = 'tech-race far'; race.textContent = `⛔ ${gap} nivåer bak ${top.name}. For langt bak til å få spredning.`; }
+    else if (gap > 0) { race.className = 'tech-race behind'; race.textContent = `⚠️ ${gap} nivå${gap > 1 ? 'er' : ''} bak ${top.name} (${TIERS[top.tier].icon}). Deres soldater er ${Math.round((TIERS[top.tier].power / TIERS[p.tier].power - 1) * 100)} % sterkere.`; }
+    else if (gap < 0) { race.className = 'tech-race ahead'; race.textContent = `👑 Du leder teknologien: ${-gap} nivå${gap < -1 ? 'er' : ''} foran ${top.name}.`; }
+    else { race.className = 'tech-race even'; race.textContent = `⚖️ Likt med ${top.name}. Først til neste nivå får overtaket.`; }
+  } else race.className = 'tech-race hidden';
+  if (document.body.dataset.era !== String(p.tier)) document.body.dataset.era = p.tier;
   updateCompare();
   for (const f of game.factions) {
     const el = $('rv-' + f.id);

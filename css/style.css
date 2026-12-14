@@ -268,3 +268,20 @@ h2 { margin: 0 0 6px; font-size: 32px; font-family: var(--title); font-weight: 9
 .stat.full b { color: #fca5a5; }
 .cmp-p { font-size: 11px; }
 .st-off { color: rgba(255, 255, 255, 0.22); }
+
+/* ---------- Teknologikappløp ---------- */
+.tech-race { font-size: 11px; margin-top: 4px; padding: 2px 7px; border-radius: 7px; background: rgba(0, 0, 0, 0.25); }
+.tech-race.behind { color: #fecaca; background: rgba(220, 38, 38, 0.28); }
+.tech-race.far { color: #fff; background: rgba(185, 28, 28, 0.55); animation: pulseRed 1.4s ease-in-out infinite; }
+.tech-race.ahead { color: #fde68a; background: rgba(202, 138, 4, 0.25); }
+.tech-race.even { opacity: .8; }
+@keyframes pulseRed { 50% { background: rgba(185, 28, 28, 0.85); } }
+
+/* ---------- Grensesnittet følger epoken ---------- */
+body[data-era="0"] { --panel: linear-gradient(180deg, rgba(64, 44, 26, 0.93), rgba(36, 24, 13, 0.93)); --edge: rgba(230, 190, 130, 0.3); --gold: #e9b872; }
+body[data-era="1"] { --panel: linear-gradient(180deg, rgba(70, 48, 24, 0.93), rgba(40, 26, 12, 0.93)); --edge: rgba(224, 164, 88, 0.4); --gold: #e5a54f; }
+body[data-era="2"] { --panel: linear-gradient(180deg, rgba(38, 46, 58, 0.93), rgba(18, 24, 32, 0.93)); --edge: rgba(200, 210, 225, 0.3); --gold: #f3c969; }
+body[data-era="3"] { --panel: linear-gradient(180deg, rgba(64, 22, 26, 0.93), rgba(32, 10, 12, 0.93)); --edge: rgba(240, 198, 116, 0.38); --gold: #f0c674; }
+body[data-era="4"] { --panel: linear-gradient(180deg, rgba(46, 44, 44, 0.94), rgba(22, 21, 21, 0.94)); --edge: rgba(245, 158, 11, 0.35); --gold: #f59e0b; }
+body[data-era="5"] { --panel: linear-gradient(180deg, rgba(14, 34, 52, 0.9), rgba(6, 16, 28, 0.9)); --edge: rgba(94, 234, 212, 0.4); --gold: #5eead4; --title: system-ui, -apple-system, "Segoe UI", sans-serif; }
+body[data-era="5"] #tech-name { letter-spacing: 2px; text-transform: uppercase; }
