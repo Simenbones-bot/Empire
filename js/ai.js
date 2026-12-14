@@ -17,7 +17,8 @@ export class AI {
 
     this.adjustBudget(f);
     this.attack(f);
-    this.reinforce(f);
+    this.round = (this.round || 0) + 1;
+    if (this.round % CONFIG.aiReinforceEvery === 0) this.reinforce(f);
   }
 
   adjustBudget(f) {
@@ -75,8 +76,9 @@ export class AI {
       // Send bare det som trengs (med margin), resten blir igjen
       const need = o.t.troops * g.power(o.t.owner) * g.defenseFactor(o.t) / g.power(this.id);
       const share = Math.min(1, (need * 1.6 + 4) / Math.max(1, o.src.troops));
+      if (Math.floor(o.src.troops * share) < CONFIG.aiMinArmy && share < 1) continue;
       g.sendArmy(o.src.id, o.t.id, this.id, share);
-      if (++n >= 2) break;
+      if (++n >= 1) break;
     }
   }
 
@@ -87,8 +89,10 @@ export class AI {
       t.landNeighbors.some(id => { const o = g.tiles[id].owner; return o >= 0 && o !== this.id; }));
     const anyFront = front.length ? front : g.tiles.filter(t => t.owner === this.id && g.isFrontier(t));
     if (!anyFront.length) return;
-    for (const t of g.tiles) {
-      if (t.owner !== this.id || t.troops < 10 || this.used?.has(t.id) || anyFront.includes(t)) continue;
+    // Bare de største bakre styrkene flyttes, maks to per runde
+    const movers = g.tiles.filter(t => t.owner === this.id && t.troops >= CONFIG.aiReinforceMin &&
+      !this.used?.has(t.id) && !anyFront.includes(t)).sort((a, b) => b.troops - a.troops).slice(0, 2);
+    for (const t of movers) {
       // nærmeste frontrute (luftlinje er godt nok her)
       let best = null, bd = Infinity;
       for (const ft of anyFront) {

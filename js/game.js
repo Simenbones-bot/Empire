@@ -196,6 +196,27 @@ export class Game {
       done.push(a);
     }
     this.armies = this.armies.filter(a => !done.includes(a));
+    this.mergeArmies();
+  }
+
+  // Hærer fra samme rike som går samme strekning mot samme mål slås sammen til én,
+  // så kartet ikke fylles av små kolonner. Den som ligger bakerst bestemmer farten.
+  mergeArmies() {
+    const groups = new Map();
+    const keep = [];
+    for (const a of this.armies) {
+      const key = a.owner + ':' + a.path[a.seg] + ':' + a.path[a.seg + 1] + ':' + a.path[a.path.length - 1];
+      const b = groups.get(key);
+      if (b && Math.abs(b.t - a.t) < CONFIG.mergeGap && a.sea[a.seg] === b.sea[b.seg]) {
+        b.men += a.men;
+        b.t = Math.min(b.t, a.t);
+        b.landedFromSea = b.landedFromSea && a.landedFromSea;
+      } else {
+        groups.set(key, a);
+        keep.push(a);
+      }
+    }
+    this.armies = keep;
   }
 
   // ---------- Kamp ----------

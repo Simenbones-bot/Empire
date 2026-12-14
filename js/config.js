@@ -29,7 +29,11 @@ export const CONFIG = {
   seaTier: 2,                // teknologinivå som låser opp sjøangrep
   seaSurvival: [0, 0, 0.45, 0.5, 0.6, 0.7], // andel som overlever overfarten
   seaLandingFactor: 0.6,     // angrep rett fra skip er svakere
-  seaMaxWater: 3,            // maks antall vannruter man kan krysse
+  seaMaxWater: 3,
+  mergeGap: 0.6,             // hærer nærmere enn dette på samme strekning slås sammen
+  aiMinArmy: 6,              // AI sender aldri hærer mindre enn dette
+  aiReinforceMin: 20,        // AI flytter bare tropper bakfra når ruta har minst så mange
+  aiReinforceEvery: 3,       // AI forsterker fronten bare hver 3. tenkerunde            // maks antall vannruter man kan krysse
   landSpeed: 0.5,            // ruter per sekund (ca. 2 s per rute)
   seaSpeed: 0.3,             // sjøreiser tar dobbelt så lang tid per strekning
   startTroops: 20,

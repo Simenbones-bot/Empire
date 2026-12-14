@@ -562,14 +562,6 @@ export class Renderer {
           this.spawn({ kind: 'smoke', x: cx, y: cy, vx: (Math.random() - 0.5) * s * 0.3, vy: -s * 0.6, life: 1.1, size: s * 0.12, color: game.factions[sg.owner].tier >= 3 ? '#cfcfcf' : '#b8a98f' });
         }
       }
-      // Angripere ved kanten av ruta
-      const ax = t.x - s * 0.52, ay = t.y + s * 0.66;
-      const tier = f.tier, phase = rt * 10;
-      if (tier >= 5) drawTank(ctx, ax, ay, s * 0.6, f, 1, rt);
-      else {
-        drawSoldier(ctx, ax - s * 0.16, ay, s * 0.62, f, tier, phase, 1, true);
-        drawSoldier(ctx, ax + s * 0.14, ay + s * 0.04, s * 0.62, f, tier, phase + 2, 1, true);
-      }
       const dOwner = t.owner >= 0 ? game.factions[t.owner] : null;
       drawVersus(ctx, t.x, t.y + s * 0.2, Math.ceil(sg.men), Math.floor(t.troops), Math.max(9, s * 0.4),
         f.color, dOwner ? dOwner.color : '#57534e');
@@ -581,10 +573,14 @@ export class Renderer {
       const a = game.armies[i];
       const p = game.tiles[a.path[a.seg]], q = game.tiles[a.path[a.seg + 1]];
       if (!q) continue;
-      list.push({ a, i, p, q, x: p.x + (q.x - p.x) * a.t, y: p.y + (q.y - p.y) * a.t });
+      const x = p.x + (q.x - p.x) * a.t, y = p.y + (q.y - p.y) * a.t;
+      // Hærer fra samme rike som står tett, tegnes som én figur med samlet tall
+      const near = list.find(o => o.a.owner === a.owner && !o.sea === !a.sea[a.seg] && (o.x - x) ** 2 + (o.y - y) ** 2 < (s * 0.6) ** 2);
+      if (near) { near.men += a.men; continue; }
+      list.push({ a, i, p, q, x, y, men: a.men, sea: a.sea[a.seg] });
     }
     list.sort((u, v) => u.y - v.y);
-    for (const { a, i, p, q, x, y } of list) {
+    for (const { a, i, p, q, x, y, men } of list) {
       const f = game.factions[a.owner];
       const dir = q.x >= p.x ? 1 : -1;
       const h = s * 0.82;
@@ -595,7 +591,7 @@ export class Renderer {
         if (live && f.tier >= 4 && Math.random() < gdt * 6) this.spawn({ kind: 'smoke', x: x - dir * s * 0.05, y: y - s * 0.45, vx: -dir * s * 0.3, vy: -s * 0.5, life: 1.2, size: s * 0.07, color: '#5b5b5b' });
       } else {
         const phase = game.time * 9 + i;
-        const n = a.men < 8 ? 1 : a.men < 25 ? 2 : 3;
+        const n = men < 40 ? 1 : 2;
         const ux = (q.x - p.x), uy = (q.y - p.y), ul = Math.hypot(ux, uy) || 1;
         const bx = -ux / ul * s * 0.3, by = -uy / ul * s * 0.3;
         // Fargede «spillbrikke»-sokler gjør det lett å se hvem hæren tilhører
@@ -610,7 +606,7 @@ export class Renderer {
         }
         if (live && Math.random() < gdt * 6) this.spawn({ kind: 'dust', x: x + bx, y: y + s * 0.25, vx: bx * 0.5, vy: -s * 0.15, life: 0.7, size: s * 0.07, color: '#d8c8a0' });
       }
-      drawBadge(ctx, x + (sea ? 0 : s * 0.42), y - s * (sea ? 0.78 : 0.62), a.men, Math.max(9, s * 0.36), f.color, '#fff', false);
+      drawBadge(ctx, x + (sea ? 0 : s * 0.42), y - s * (sea ? 0.78 : 0.62), men, Math.max(9, s * 0.36), f.color, '#fff', false);
     }
 
     this.drawParticles(ctx);
