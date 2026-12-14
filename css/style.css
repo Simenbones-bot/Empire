@@ -355,3 +355,18 @@ body[data-era="5"] #tech-name { letter-spacing: 2px; text-transform: uppercase; 
 }
 #hint.top { bottom: auto; top: calc(var(--hud-top, 110px) + 6px); }
 .paused #hint, .paused #toasts { display: none !important; }
+
+/* Meldinger: én liten linje øverst, aldri midt på kartet */
+#toasts { top: calc(var(--hud-top, 110px) + 6px); bottom: auto; }
+body:has(#hint.top:not(.hidden)) #toasts { top: calc(var(--hud-top, 110px) + 74px); }
+.toast { font-size: 12px; padding: 5px 10px; opacity: .95; }
+.banner { top: calc(var(--hud-top, 110px) + 8px); transform: translateX(-50%); padding: 6px 16px 7px; min-width: 0; border-radius: 999px; white-space: nowrap; }
+.banner .b-icon { font-size: 18px; vertical-align: middle; margin-right: 6px; }
+.banner .b-title { font-size: 16px; display: inline; vertical-align: middle; margin: 0; }
+.banner.show { animation: bannerTop 1.8s ease-out forwards; }
+@keyframes bannerTop {
+  0% { opacity: 0; transform: translate(-50%, -8px) scale(.9); }
+  12% { opacity: 1; transform: translate(-50%, 0) scale(1); }
+  80% { opacity: 1; }
+  100% { opacity: 0; }
+}

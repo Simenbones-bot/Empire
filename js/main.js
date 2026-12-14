@@ -377,7 +377,7 @@ canvas.addEventListener('pointerdown', e => {
 canvas.addEventListener('pointermove', e => {
   if (!ui.drag) return;
   const p = pos(e);
-  if (Math.hypot(p.x - ui.drag.sx, p.y - ui.drag.sy) > 12) ui.drag.moved = true;
+  if (Math.hypot(p.x - ui.drag.sx, p.y - ui.drag.sy) > 22) ui.drag.moved = true;
   if (ui.drag.moved && ui.drag.from) {
     ui.drag.x = p.x; ui.drag.y = p.y;
     const b = baseAt(p.x, p.y);
@@ -397,10 +397,10 @@ canvas.addEventListener('pointerup', e => {
     return;
   }
   if (!b) { select(null); return; }
-  if (ui.selected && b !== ui.selected) {
-    if (b.owner === 0 && !ui.reach.has(b.id)) { select(b); return; }
-    trySend(ui.selected, b); return;
-  }
+  // Trykk på en egen base velger den alltid (sender aldri soldater mellom egne baser ved et uhell).
+  // Å flytte soldater hjemme gjøres ved å dra, med «Hent» eller med samlingspunktet.
+  if (ui.selected && b !== ui.selected && b.owner !== 0) { trySend(ui.selected, b); return; }
+  if (ui.selected && b !== ui.selected) { select(b); return; }
   if (b.owner === 0) select(ui.selected === b ? null : b);
   else inspect(ui.inspect === b ? null : b);
 });
@@ -419,7 +419,6 @@ function updateSliderLabels() {
 $('btn-share').addEventListener('click', () => {
   share = share === 1 ? 0.5 : 1;
   $('btn-share').textContent = share === 1 ? 'Send: alle' : 'Send: ½';
-  toast(share === 1 ? 'Du sender alle soldatene i basen.' : 'Du sender halvparten av soldatene.');
   computeTargets();
 });
 $('btn-speed').addEventListener('click', () => {
@@ -492,26 +491,32 @@ function toast(text, kind = 'info') {
   el.className = 'toast ' + kind; el.textContent = text;
   const box = $('toasts');
   box.appendChild(el);
-  while (box.children.length > 2) box.firstChild.remove();
-  setTimeout(() => el.remove(), 3500);
+  while (box.children.length > 1) box.firstChild.remove();
+  setTimeout(() => el.remove(), 2800);
 }
 // Stort banner midt på skjermen for de viktigste øyeblikkene
 let bannerTimer = 0;
 function banner(icon, title, sub, kind = 'tech') {
   const el = $('banner');
   el.className = 'banner ' + kind;
-  el.innerHTML = `<div class="b-icon">${icon}</div><div class="b-title">${title}</div><div class="b-sub">${sub}</div>`;
+  el.innerHTML = `<span class="b-icon">${icon}</span><span class="b-title">${title}</span>${sub ? `<div class="b-sub">${sub}</div>` : ''}`;
   void el.offsetWidth; el.classList.add('show');
   clearTimeout(bannerTimer);
-  bannerTimer = setTimeout(() => el.classList.remove('show'), 2600);
+  bannerTimer = setTimeout(() => el.classList.remove('show'), 1800);
 }
 
+// Bare det som angår deg vises, som en liten linje øverst. Ingenting dekker midten av kartet.
+const lastShown = {};
+function throttled(key, secs) {
+  if (game.time - (lastShown[key] ?? -1e9) < secs) return true;
+  lastShown[key] = game.time; return false;
+}
 function drainEvents() {
   const p = game.player;
   if (p.tier !== lastTier) {
     if (p.tier > lastTier) {
       const T = TIERS[p.tier];
-      banner(T.icon, 'Ny teknologi!', `${T.name}: ${T.note}`, 'tech');
+      toast(`${T.icon} ${T.name}! ${T.note}`, 'tech');
       $('tech').classList.remove('levelup'); void $('tech').offsetWidth; $('tech').classList.add('levelup');
       play('tech');
     }
@@ -519,15 +524,16 @@ function drainEvents() {
   }
   for (const ev of game.events) {
     const t = ev.tile >= 0 ? game.tiles[ev.tile] : null;
+    let show = false;
     switch (ev.tag) {
       case 'capital-won':
-        banner('🏰', 'Hovedstad erobret!', ev.text.replace('🏰 ', ''), 'good'); play('big'); shake(10);
-        break;
-      case 'fallen':
-        if (!ev.text.includes('falt')) banner('☠️', 'Et rike er utslettet', ev.text.replace('☠️ ', ''), 'good');
+        banner('🏰', 'Hovedstad erobret!', '', 'good'); play('big'); shake(10);
         break;
       case 'capital-lost':
-        banner('⚠️', 'Hovedstaden er tapt!', 'Riket ditt går i oppløsning.', 'bad'); play('defeat'); shake(14);
+        play('defeat'); shake(14);
+        break;
+      case 'fallen':
+        show = !ev.text.includes('falt') || ev.text.includes('Landet deres går');
         break;
       case 'won':
         play('capture');
@@ -536,17 +542,22 @@ function drainEvents() {
       case 'lost':
         play('lost'); shake(5);
         if (t) renderer.floatText(t, `−${game.provinceIncome(t).toFixed(1)} 💰`, '#fca5a5');
-        if (game.time - lastLossToast < 6) continue;
-        lastLossToast = game.time;
+        show = !throttled('lost', 8);
         break;
       case 'capital-attacked':
-        banner('🛡️', 'Hovedstaden angripes!', 'Faller den, faller riket. Send forsterkninger!', 'bad'); play('lost'); shake(6);
+        play('lost'); shake(6);
+        if (!throttled('cap', 25)) toast('🛡️ Hovedstaden din angripes! Trykk på den og velg «Hent».', 'bad');
         break;
+      case 'attacked':
+        break;   // rød rute og ⚠ på kartet viser dette
       case 'clash':
         play('clash');
         break;
+      default:
+        // Egne beskjeder (tapt samlingspunkt, angrep slått tilbake), ikke andres teknologi eller små seire
+        show = ev.faction === 0 && ev.kind === 'bad' && !throttled('bad', 5);
     }
-    if (ev.text) toast(ev.text, ev.kind);
+    if (show && ev.text) toast(ev.text, ev.kind);
   }
   game.events.length = 0;
 }
