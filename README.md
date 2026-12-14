@@ -6,6 +6,8 @@ Et lett og mobilvennlig strategispill: voks, forsk og erobre.
 - Du vokser deg sterk og erobrer fienden.
 - Du velger selv hvor mye av inntekten som går til **militær** og hvor mye til **teknologi**.
 - Større område gir mer ressurser (byer gir mest).
+- Nye soldater mønstres i hovedstaden og må marsjere ut til fronten.
+- Kamper om en rute tar tid, og begge sider kan sende forsterkninger mens den pågår.
 - Forsvareren har alltid fordel, så angriperen taper flere soldater.
 - Angrep over vann krever skip (⛵ Jern og skip) og koster ekstremt mye: over halvparten går tapt, og landgangen er svak.
 - Du starter med 🏹 pil og bue og låser opp Bronse, Jern og skip, Krutt, Industri og Moderne.

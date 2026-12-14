@@ -10,6 +10,7 @@ export class Game {
     this.difficulty = difficulty;
     this.time = 0;
     this.armies = [];
+    this.sieges = [];          // pågående kamper om en rute: { tile, owner, men, sea }
     this.events = [];          // meldinger til UI
     this.over = null;          // { win: bool, reason }
     this.factions = FACTIONS.slice(0, factionCount).map((f, i) => ({
@@ -38,6 +39,7 @@ export class Game {
       f.troopTotal += t.troops;
     }
     for (const a of this.armies) this.factions[a.owner].troopTotal += a.men;
+    for (const sg of this.sieges) this.factions[sg.owner].troopTotal += sg.men;
     for (const f of this.factions) {
       if (f.ai) f.income *= this.diff.aiIncome;
       f.peakTiles = Math.max(f.peakTiles, f.tiles);
@@ -49,7 +51,7 @@ export class Game {
       (t.coastal && t.seaLinks.some(id => this.tiles[id].owner !== t.owner));
   }
 
-  tileCap(t) { return t.terrain === 'city' ? CONFIG.cityCap : CONFIG.tileCap; }
+  capitalOf(f) { return this.tiles.find(t => t.capital && t.owner === f.id); }
 
   // ---------- Teknologi ----------
   maxTier() { return Math.max(...this.factions.filter(f => f.alive).map(f => f.tier)); }
@@ -96,15 +98,14 @@ export class Game {
           else this.emit(`${T.icon} ${f.name} har nådd ${T.name}.`, 'tech', f.id);
         }
       }
-      // Militær produksjon fordelt på rutene, mest til fronten
-      let troops = f.income * f.military * CONFIG.troopsPerIncome * dt;
-      const own = this.tiles.filter(t => t.owner === f.id && t.troops < this.tileCap(t));
-      let wsum = 0;
-      const ws = own.map(t => { const w = this.isFrontier(t) ? 3 : 1; wsum += w; return w; });
-      if (wsum > 0) own.forEach((t, i) => { t.troops = Math.min(this.tileCap(t), t.troops + troops * ws[i] / wsum); });
+      // Nye styrker mønstres i hovedstaden og må marsjere ut til fronten
+      const troops = f.income * f.military * CONFIG.troopsPerIncome * dt;
+      const cap = this.capitalOf(f);
+      if (cap) cap.troops = Math.min(CONFIG.capitalCap, cap.troops + troops);
     }
 
     this.moveArmies(dt);
+    this.updateSieges(dt);
     this.checkEnd();
   }
 
@@ -191,7 +192,7 @@ export class Game {
         if (last) { tile.troops += a.men; done.push(a); }
         continue;
       }
-      this.battle(a, tile);
+      this.joinSiege(a, tile);
       done.push(a);
     }
     this.armies = this.armies.filter(a => !done.includes(a));
@@ -211,38 +212,61 @@ export class Game {
     return { att, def, win: att > def };
   }
 
-  battle(a, tile) {
-    const pa = this.power(a.owner) * (a.landedFromSea ? CONFIG.seaLandingFactor : 1);
-    const pd = this.power(tile.owner) * this.defenseFactor(tile);
-    const att = a.men * pa, def = tile.troops * pd;
-    const attacker = this.factions[a.owner];
-    const defender = tile.owner >= 0 ? this.factions[tile.owner] : null;
-    if (att > def) {
-      const survivors = Math.max(1, (att - def) / pa);
-      attacker.losses += a.men - survivors; attacker.kills += tile.troops;
-      if (defender) { defender.losses += tile.troops; }
-      const prevOwner = tile.owner;
-      tile.owner = a.owner;
-      tile.troops = survivors;
-      if (tile.capital && prevOwner >= 0) {
-        tile.capital = false;
-        if (a.owner === 0) this.emit(`🏰 Du erobret hovedstaden til ${defender.name}!`, 'good', 0);
-        else if (prevOwner === 0) this.emit(`⚠️ ${attacker.name} har tatt hovedstaden din!`, 'bad', a.owner);
-        else this.emit(`🏰 ${attacker.name} erobret hovedstaden til ${defender.name}.`, 'info', a.owner);
-        if (defender) this.relocateCapital(defender);
+  // En hær som når en fiendtlig rute starter (eller blir med i) en kamp som varer en stund.
+  joinSiege(a, tile) {
+    const sg = this.sieges.find(x => x.tile === tile.id && x.owner === a.owner);
+    if (sg) { sg.men += a.men; sg.sea = sg.sea && a.landedFromSea; return; }
+    this.sieges.push({ tile: tile.id, owner: a.owner, men: a.men, sea: a.landedFromSea, start: this.time });
+    if (tile.owner === 0 && a.owner !== 0) this.emit(`⚔️ ${this.factions[a.owner].name} angriper deg!`, 'bad', a.owner);
+  }
+
+  // Kampen tappes jevnt: hver side mister styrke i takt med motstanderen,
+  // så sluttresultatet blir det samme som i forhåndsvisningen, men det tar tid.
+  // Forsterkninger kan sendes inn til begge sider mens kampen pågår.
+  updateSieges(dt) {
+    for (const sg of this.sieges) {
+      if (sg.men <= 0) continue;
+      const tile = this.tiles[sg.tile];
+      if (tile.owner === sg.owner) { tile.troops += sg.men; sg.men = 0; continue; }
+      const pa = this.power(sg.owner) * (sg.sea ? CONFIG.seaLandingFactor : 1);
+      const pd = this.power(tile.owner) * this.defenseFactor(tile);
+      const att = sg.men * pa, def = tile.troops * pd;
+      const rate = Math.max(CONFIG.siegeMinRate, Math.min(att, def) / CONFIG.siegeTime) * dt;
+      const aLoss = Math.min(sg.men, rate / pa), dLoss = Math.min(tile.troops, rate / pd);
+      sg.men -= aLoss; tile.troops -= dLoss;
+      const attacker = this.factions[sg.owner];
+      attacker.losses += aLoss; attacker.kills += dLoss;
+      if (tile.owner >= 0) { this.factions[tile.owner].losses += dLoss; this.factions[tile.owner].kills += aLoss; }
+      if (tile.troops <= 0.001 && sg.men >= 0.5) {
+        this.capture(tile, sg.owner, sg.men);
+        sg.men = 0;
+      } else if (sg.men < 0.5) {
+        sg.men = 0;
+        tile.troops = Math.max(tile.troops, 0);
+        tile.flash = { color: '#ffffff', until: this.time + 0.4 };
+        if (sg.owner === 0) this.emit('Angrepet ble slått tilbake.', 'bad', 0);
+        else if (tile.owner === 0) this.emit(`🛡️ Du holdt stand mot ${attacker.name}.`, 'good', 0);
       }
-      if (prevOwner === 0 && a.owner !== 0 && !tile.capital) {
-        this.emit(`${attacker.name} tok en av rutene dine.`, 'bad', a.owner);
-      }
-      tile.flash = { color: attacker.color, until: this.time + 0.6 };
-    } else {
-      const left = (def - att) / pd;
-      attacker.losses += a.men; attacker.kills += tile.troops - left;
-      if (defender) defender.losses += tile.troops - left;
-      tile.troops = Math.max(0, left);
-      tile.flash = { color: '#ffffff', until: this.time + 0.4 };
-      if (a.owner === 0) this.emit('Angrepet ble slått tilbake.', 'bad', 0);
     }
+    this.sieges = this.sieges.filter(sg => sg.men > 0);
+  }
+
+  capture(tile, owner, men) {
+    const attacker = this.factions[owner];
+    const prevOwner = tile.owner;
+    const defender = prevOwner >= 0 ? this.factions[prevOwner] : null;
+    tile.owner = owner;
+    tile.troops = Math.max(1, men);
+    if (tile.capital && defender) {
+      tile.capital = false;
+      if (owner === 0) this.emit(`🏰 Du erobret hovedstaden til ${defender.name}!`, 'good', 0);
+      else if (prevOwner === 0) this.emit(`⚠️ ${attacker.name} har tatt hovedstaden din!`, 'bad', owner);
+      else this.emit(`🏰 ${attacker.name} erobret hovedstaden til ${defender.name}.`, 'info', owner);
+      this.relocateCapital(defender);
+    } else if (prevOwner === 0) {
+      this.emit(`${attacker.name} tok en av rutene dine.`, 'bad', owner);
+    }
+    tile.flash = { color: attacker.color, until: this.time + 0.6 };
   }
 
   relocateCapital(f) {
@@ -257,7 +281,7 @@ export class Game {
     this.recount();
     for (const f of this.factions) {
       if (!f.alive) continue;
-      const hasArmy = this.armies.some(a => a.owner === f.id);
+      const hasArmy = this.armies.some(a => a.owner === f.id) || this.sieges.some(x => x.owner === f.id);
       if (f.tiles === 0 && !hasArmy) {
         f.alive = false;
         if (f.id !== 0) this.emit(`☠️ ${f.name} er utslettet!`, 'good', f.id);

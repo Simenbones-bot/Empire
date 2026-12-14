@@ -43,54 +43,59 @@ export class AI {
   attack(f) {
     const g = this.game;
     const own = g.tiles.filter(t => t.owner === this.id && t.troops >= 6);
+    const enRoute = new Set(g.armies.filter(a => a.owner === this.id).map(a => a.path[a.path.length - 1]));
     const options = [];
     for (const src of own) {
-      const targets = src.landNeighbors.map(id => [id, false]);
-      if (f.tier >= CONFIG.seaTier) for (const id of src.seaLinks) targets.push([id, true]);
-      for (const [id, sea] of targets) {
+      const prev = g.search(src.id, this.id);
+      for (const id of prev.keys()) {
         const t = g.tiles[id];
-        if (t.owner === this.id) continue;
-        let men = Math.floor(src.troops) - 1;
-        let eff = men;
-        if (sea) eff = Math.floor(men * CONFIG.seaSurvival[f.tier]);
-        const pv = g.previewBattle(eff, this.id, t, sea);
+        if (t.owner === this.id || enRoute.has(id)) continue;
+        // Rekonstruer ruten for lengde og om den går over vann
+        let len = 0, sea = false, seaLast = false, c = id;
+        while (c !== src.id) { const p = prev.get(c); if (p.sea) { sea = true; if (c === id) seaLast = true; } len++; c = p.id; }
+        if (len > 8) continue;
+        const men = Math.floor(src.troops) - 1;
+        const eff = sea ? Math.floor(men * CONFIG.seaSurvival[f.tier]) : men;
+        const pv = g.previewBattle(eff, this.id, t, seaLast);
         if (!pv.win) continue;
         const margin = pv.att / Math.max(1, pv.def);
-        if (margin < 1.25) continue;
+        if (margin < 1.3) continue;
         let value = TERRAIN[t.terrain].income + (t.capital ? 4 : 0) + (t.owner === 0 ? 0.6 : 0);
         if (t.owner < 0) value += 0.5; // billig ekspansjon
         const cost = pv.def / g.power(this.id) + (sea ? 15 : 0);
-        options.push({ src, t, sea, score: value / (cost + 3) * Math.min(margin, 2.5) });
+        options.push({ src, t, score: value / (cost + 3) * Math.min(margin, 2.5) / (1 + 0.2 * len) });
       }
     }
     options.sort((a, b) => b.score - a.score);
-    const used = new Set();
+    this.used = new Set();
     let n = 0;
     for (const o of options) {
-      if (used.has(o.src.id)) continue;
-      used.add(o.src.id);
-      g.sendArmy(o.src.id, o.t.id, this.id, 1);
+      if (this.used.has(o.src.id)) continue;
+      this.used.add(o.src.id);
+      // Send bare det som trengs (med margin), resten blir igjen
+      const need = o.t.troops * g.power(o.t.owner) * g.defenseFactor(o.t) / g.power(this.id);
+      const share = Math.min(1, (need * 1.6 + 4) / Math.max(1, o.src.troops));
+      g.sendArmy(o.src.id, o.t.id, this.id, share);
       if (++n >= 2) break;
     }
   }
 
-  // Flytt tropper fra bakland mot fronten
+  // Flytt tropper fra hovedstaden og baklandet ut til fronten mot fiender
   reinforce(f) {
     const g = this.game;
-    const dist = new Map();
-    const q = [];
+    const front = g.tiles.filter(t => t.owner === this.id &&
+      t.landNeighbors.some(id => { const o = g.tiles[id].owner; return o >= 0 && o !== this.id; }));
+    const anyFront = front.length ? front : g.tiles.filter(t => t.owner === this.id && g.isFrontier(t));
+    if (!anyFront.length) return;
     for (const t of g.tiles) {
-      if (t.owner === this.id && g.isFrontier(t)) { dist.set(t.id, 0); q.push(t.id); }
-    }
-    for (let i = 0; i < q.length; i++) {
-      for (const nb of g.tiles[q[i]].landNeighbors) {
-        if (g.tiles[nb].owner === this.id && !dist.has(nb)) { dist.set(nb, dist.get(q[i]) + 1); q.push(nb); }
+      if (t.owner !== this.id || t.troops < 10 || this.used?.has(t.id) || anyFront.includes(t)) continue;
+      // nærmeste frontrute (luftlinje er godt nok her)
+      let best = null, bd = Infinity;
+      for (const ft of anyFront) {
+        const d = Math.abs(ft.q - t.q) + Math.abs(ft.r - t.r) + Math.abs(ft.q + ft.r - t.q - t.r);
+        if (d < bd) { bd = d; best = ft; }
       }
-    }
-    for (const t of g.tiles) {
-      if (t.owner !== this.id || (dist.get(t.id) ?? 0) === 0 || t.troops < 8) continue;
-      const next = t.landNeighbors.find(nb => dist.get(nb) === dist.get(t.id) - 1);
-      if (next !== undefined) g.sendArmy(t.id, next, this.id, 0.8);
+      if (best) g.sendArmy(t.id, best.id, this.id, t.capital ? 0.6 : 0.9);
     }
   }
 }

@@ -23,14 +23,15 @@ export const CONFIG = {
   troopsPerIncome: 0.35,     // soldater per inntektspoeng brukt på militæret
   defenderBonus: 1.5,        // forsvareren er alltid sterkere (angriper taper mer)
   capitalBonus: 1.3,         // ekstra forsvar i hovedstaden
-  tileCap: 50,               // maks soldater som produseres per rute
-  cityCap: 80,
+  capitalCap: 150,           // maks soldater som venter i hovedstaden
+  siegeTime: 4,              // sekunder en jevn kamp om en rute varer
+  siegeMinRate: 1.5,         // minste kamptempo (styrke per sekund)
   seaTier: 2,                // teknologinivå som låser opp sjøangrep
   seaSurvival: [0, 0, 0.45, 0.5, 0.6, 0.7], // andel som overlever overfarten
   seaLandingFactor: 0.6,     // angrep rett fra skip er svakere
   seaMaxWater: 3,            // maks antall vannruter man kan krysse
-  landSpeed: 1.3,            // ruter per sekund
-  seaSpeed: 0.55,
+  landSpeed: 0.5,            // ruter per sekund (ca. 2 s per rute)
+  seaSpeed: 0.3,             // sjøreiser tar dobbelt så lang tid per strekning
   startTroops: 20,
   neutralTroops: [3, 8],
   neutralCityTroops: 14,
