@@ -3,7 +3,9 @@
 Et lett og mobilvennlig strategispill: voks, forsk og erobre.
 
 ## Kjernen
-- **Mål:** ta fiendenes hovedsteder. Faller en hovedstad, går hele riket i oppløsning (basene blir frie stammer). Faller din, har du tapt. Hovedstaden beholder alltid en liten vakt når du sender tropper.
+- **Mål:** ta fiendenes hovedsteder. Faller en hovedstad, underkaster hele riket seg erobreren (basene skifter side med halve garnisonen). Faller din, har du tapt. Hovedstaden beholder alltid 10 vakter når du sender tropper, og en beleiret hovedstad får inn færre nye soldater.
+- **Samlet angrep:** trykk på en fiendtlig base og velg «Alle naboer» for å angripe fra alle dine baser som grenser til den.
+- **Lagring:** partiet lagres automatisk i nettleseren, og menyen viser «Fortsett».
 - Du vokser deg sterk og erobrer fienden.
 - Du velger selv hvor mye av inntekten som går til **militær** og hvor mye til **teknologi**.
 - Kartet er delt i **provinser**. Hver provins har én **base** (🏘️ by eller 🏯 borg). Tar du basen, får du hele provinsen.

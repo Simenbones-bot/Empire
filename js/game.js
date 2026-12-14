@@ -8,6 +8,7 @@ import { generateMap } from './map.js';
 
 export class Game {
   constructor({ cols, rows, seed, difficulty = 'normal', factionCount = 4 }) {
+    this.setup = { cols, rows, seed, difficulty, factionCount };
     this.map = generateMap(cols, rows, seed, factionCount);
     this.tiles = this.map.tiles;
     this.bases = this.map.bases.map(id => this.tiles[id]);
@@ -29,6 +30,40 @@ export class Game {
   }
 
   get player() { return this.factions[0]; }
+
+  // ---------- Lagring ----------
+  // Kartet lages på nytt fra frøet; bare det som endrer seg underveis lagres.
+  save() {
+    const F = ['military', 'baseMilitary', 'tier', 'research', 'alive', 'kills', 'losses', 'peakTiles', 'rally', 'rallyTimer', 'fellAt'];
+    return {
+      v: 1, setup: this.setup, time: this.time,
+      bases: this.bases.map(b => [b.owner, Math.round(b.troops * 10) / 10, b.capital ? 1 : 0]),
+      factions: this.factions.map(f => Object.fromEntries(F.map(k => [k, f[k]]))),
+      armies: this.armies.map(a => ({ owner: a.owner, men: a.men, route: a.route, leg: a.leg, seg: a.seg, t: a.t, wasAtSea: !!a.wasAtSea })),
+      sieges: this.sieges.map(sg => ({ ...sg })),
+    };
+  }
+
+  static load(s) {
+    if (!s || s.v !== 1) return null;
+    const g = new Game(s.setup);
+    g.time = s.time;
+    g.bases.forEach((b, i) => {
+      const [owner, troops, cap] = s.bases[i];
+      for (const t of g.provinceTiles(b)) t.owner = owner;
+      b.troops = troops; b.capital = !!cap;
+    });
+    s.factions.forEach((d, i) => Object.assign(g.factions[i], d));
+    g.armies = s.armies.map(d => {
+      const a = { ...d, path: null, sea: null, landedFromSea: false };
+      const e = g.edge(a.route[a.leg], a.route[a.leg + 1]);
+      a.path = e.tiles; a.sea = e.sea;
+      return a;
+    });
+    g.sieges = s.sieges;
+    g.recount();
+    return g;
+  }
 
   // tag og tile brukes av grensesnittet til lyd, banner og effekter
   emit(text, kind = 'info', faction = -1, tag = '', tile = -1) {
@@ -122,7 +157,9 @@ export class Game {
       const room = Math.max(0, f.supply - f.troopTotal);
       const troops = Math.min(room, f.income * f.military * CONFIG.troopsPerIncome * dt);
       const cap = this.capitalOf(f);
-      if (cap) cap.troops = Math.min(CONFIG.capitalCap, cap.troops + troops);
+      // En beleiret hovedstad får bare inn en del av de nye soldatene
+      const besieged = cap && this.sieges.some(sg => sg.tile === cap.id);
+      if (cap) cap.troops = Math.min(CONFIG.capitalCap, cap.troops + troops * (besieged ? CONFIG.besiegedSupply : 1));
       // ... og marsjerer av seg selv til samlingspunktet, om det er satt
       f.rallyTimer -= dt;
       if (cap && f.rally >= 0 && f.rallyTimer <= 0) {
@@ -335,7 +372,7 @@ export class Game {
     const pa = this.power(owner) * (fromSea ? CONFIG.seaLandingFactor : 1);
     const att = men * pa;
     const def = tile.troops * this.power(tile.owner) * this.defenseFactor(tile, owner);
-    // Kampen tappes like mye styrke på begge sider: angriperen sitter igjen med (att - def) / pa
+    // Kampen tapper like mye styrke på begge sider: angriperen sitter igjen med (att - def) / pa
     return { att, def, win: att > def, left: Math.max(0, Math.floor((att - def) / pa)), need: Math.ceil(def / pa) + 1 };
   }
 
@@ -359,7 +396,9 @@ export class Game {
       const pa = this.power(sg.owner) * (sg.sea ? CONFIG.seaLandingFactor : 1);
       const pd = this.power(tile.owner) * this.defenseFactor(tile, sg.owner);
       const att = sg.men * pa, def = tile.troops * pd;
-      const rate = Math.max(CONFIG.siegeMinRate, Math.min(att, def) / CONFIG.siegeTime) * dt;
+      // Begge sider mister like mye styrke, så angriperen taper alltid minst like mange
+      // som forsvarerens styrke. Farten følger den sterkeste siden: stor overmakt avgjør raskt.
+      const rate = Math.max(CONFIG.siegeMinRate, Math.max(att, def) / CONFIG.siegeTime) * dt;
       const aLoss = Math.min(sg.men, rate / pa), dLoss = Math.min(tile.troops, rate / pd);
       sg.men -= aLoss; tile.troops -= dLoss;
       const attacker = this.factions[sg.owner];
@@ -389,10 +428,10 @@ export class Game {
     if (tile.capital && defender) {
       // Hovedstaden er rikets hjerte: faller den, faller riket.
       tile.capital = false;
-      if (owner === 0) this.emit(`🏰 Du erobret hovedstaden til ${defender.name}! Riket deres faller sammen.`, 'good', 0, 'capital-won', tile.id);
+      if (owner === 0) this.emit(`🏰 Du erobret hovedstaden til ${defender.name}! Riket deres underkaster seg.`, 'good', 0, 'capital-won', tile.id);
       else if (prevOwner === 0) this.emit(`⚠️ ${attacker.name} har tatt hovedstaden din!`, 'bad', owner, 'capital-lost', tile.id);
-      else this.emit(`🏰 ${attacker.name} erobret hovedstaden til ${defender.name}. Riket deres faller sammen.`, 'info', owner);
-      this.collapse(defender);
+      else this.emit(`🏰 ${attacker.name} erobret hovedstaden til ${defender.name} og tok over riket.`, 'info', owner);
+      this.collapse(defender, owner);
       return;
     }
     if (prevOwner === 0) this.emit(`${attacker.name} tok ${tile.base.name}.`, 'bad', owner, 'lost', tile.id);
@@ -400,19 +439,25 @@ export class Game {
     if (defender && defender.rally === tile.id) defender.rally = -1;
   }
 
-  // Et rike uten hovedstad går i oppløsning: basene blir frie stammer, hærene sprer seg.
-  collapse(f) {
+  // Et rike som mister hovedstaden, underkaster seg erobreren: basene skifter side
+  // (med halve garnisonen), og hærene ute i felt sprer seg. Slik får krigene en slutt.
+  collapse(f, conqueror = -1) {
     f.alive = false; f.rally = -1;
     f.fellAt = this.time;
+    const to = conqueror >= 0 && this.factions[conqueror].alive ? conqueror : -1;
     for (const b of this.bases) {
       if (b.owner !== f.id) continue;
-      for (const t of this.provinceTiles(b)) t.owner = -1;
-      b.troops = Math.max(3, Math.floor(b.troops * 0.6));
+      for (const t of this.provinceTiles(b)) t.owner = to;
+      b.troops = Math.max(to >= 0 ? 1 : 3, Math.floor(b.troops * CONFIG.surrenderKeep));
     }
     this.armies = this.armies.filter(a => a.owner !== f.id);
     this.sieges = this.sieges.filter(sg => sg.owner !== f.id);
-    if (f.id !== 0) this.emit(`☠️ ${f.name} har falt!`, 'good', f.id, 'fallen');
+    if (f.id !== 0) {
+      const who = to === 0 ? 'Hele riket deres er nå ditt!' : to > 0 ? `Landet deres går til ${this.factions[to].name}.` : '';
+      this.emit(`☠️ ${f.name} har falt! ${who}`.trim(), to === 0 || to < 0 ? 'good' : 'info', f.id, 'fallen');
+    }
   }
+
 
   // ---------- Slutt ----------
   checkEnd() {

@@ -68,28 +68,55 @@ function startDemo() {
   layout();
 }
 
-function startGame() {
+function startGame(saved = null) {
   demo = null; demoAis = [];
   document.body.classList.remove('in-menu');
-  const { cols, rows } = gridSize();
-  game = new Game({ cols, rows, seed: (Math.random() * 1e9) | 0, difficulty });
+  if (saved) {
+    game = saved;
+    difficulty = game.difficulty;
+  } else {
+    const { cols, rows } = gridSize();
+    game = new Game({ cols, rows, seed: (Math.random() * 1e9) | 0, difficulty });
+    stats.played++; saveStats();
+  }
   ais = game.factions.filter(f => f.ai).map(f => new AI(game, f.id));
   ui.selected = null; ui.reach = null; ui.drag = null; ui.inspect = null;
   showInfo();
-  $('slider').value = 50; game.player.military = 0.5; updateSliderLabels();
+  $('slider').value = Math.round((1 - game.player.military) * 100); updateSliderLabels();
   paused = false; $('btn-pause').textContent = '⏸';
   $('menu').classList.add('hidden'); $('end').classList.add('hidden');
   $('toasts').innerHTML = '';
-  stats.played++; saveStats();
   unlock();
-  lastTier = 0;
-  hintStep = localStorage.getItem('empire.tutorialDone') ? 99 : 0;
+  lastTier = game.player.tier;
+  hintStep = localStorage.getItem('empire.tutorialDone') || saved ? 99 : 0;
   showHint();
   buildRivals();
   setCompare(compareOpen);
   updateHud();
   layout();
+  saveGame();
 }
+
+// ---------- Lagring: partiet lagres jevnlig, så du kan lukke appen og fortsette senere ----------
+const SAVE_KEY = 'empire.save';
+function saveGame() {
+  if (!game) return;
+  if (game.over) { localStorage.removeItem(SAVE_KEY); return; }
+  try { localStorage.setItem(SAVE_KEY, JSON.stringify(game.save())); } catch (e) { /* full lagring: hopp over */ }
+}
+function loadSaved() {
+  try { return JSON.parse(localStorage.getItem(SAVE_KEY) || 'null'); } catch (e) { return null; }
+}
+function showContinue() {
+  const s = loadSaved();
+  const btn = $('btn-continue');
+  if (!s || s.v !== 1) { btn.classList.add('hidden'); return; }
+  const mine = s.bases.filter(b => b[0] === 0).length;
+  btn.innerHTML = `Fortsett <small>${fmtTime(s.time)} · ${mine} baser · ${DIFFICULTY[s.setup.difficulty].label}</small>`;
+  btn.classList.remove('hidden');
+}
+setInterval(() => { if (game && !paused) saveGame(); }, 5000);
+window.addEventListener('pagehide', () => saveGame());
 
 function layout() {
   if (!game) {
@@ -107,7 +134,7 @@ window.addEventListener('resize', layout);
 // ---------- Hint for nye spillere ----------
 const HINTS = [
   'Trykk på hovedstaden din ★, så på en grå nabobase for å erobre provinsen.',
-  'Trykk på den nye basen og velg ⚑ Samlingspunkt. Da går nye soldater dit av seg selv.',
+  'Trykk på den nye basen og velg ⚑ Samle her. Da går nye soldater dit av seg selv.',
   'Flytt glidebryteren for å velge militær eller teknologi.',
 ];
 function showHint() {
@@ -207,12 +234,47 @@ function showInfo() {
   $('info-def').textContent = defenseText(b);
   $('info-inc').textContent = '+' + game.provinceIncome(b).toFixed(1);
   $('info-men').textContent = Math.floor(b.troops);
+  // Samlet angrep: alle dine baser som grenser til målet, sender det de kan
+  const all = $('btn-all'), helpers = nearbyHelpers(b);
+  all.classList.toggle('hidden', !helpers.length);
+  if (helpers.length && own) {
+    const men = helpers.reduce((s, h) => s + h.men, 0);
+    all.textContent = `🛡️ Hent ${men}`;
+    all.classList.remove('win', 'lose');
+  } else if (helpers.length) {
+    const men = helpers.reduce((s, h) => s + h.men, 0);
+    const pv = game.previewBattle(men, 0, b);
+    all.textContent = pv.win ? `⚔️ Alle naboer: ${men} ✓` : `⚔️ Alle naboer: ${men}/${pv.need}`;
+    all.classList.toggle('win', pv.win); all.classList.toggle('lose', !pv.win);
+  }
   const rally = $('btn-rally');
   rally.classList.toggle('hidden', !own || b.capital);
   const isRally = game.player.rally === b.id;
-  rally.textContent = isRally ? '⚑ Samlingspunkt ✓' : '⚑ Samlingspunkt';
+  rally.textContent = isRally ? '⚑ Samles her ✓' : '⚑ Samle her';
   rally.classList.toggle('on', isRally);
 }
+// Dine baser som har vei rett til målet (én etappe), og hvor mange hver kan sende
+function nearbyHelpers(target) {
+  const canSea = game.player.tier >= CONFIG.seaTier;
+  const out = [];
+  for (const e of game.map.adj.get(target.id)) {
+    const src = game.tiles[e.to];
+    if (src.owner !== 0 || (e.sea && !canSea)) continue;
+    let men = Math.floor(src.troops) - (src.capital ? CONFIG.capitalGuard : 1);
+    if (e.sea) men = Math.floor(men * (CONFIG.seaSurvival[game.player.tier] ?? 0.7) * CONFIG.seaLandingFactor);
+    if (men >= 1) out.push({ src, men });
+  }
+  return out;
+}
+$('btn-all').addEventListener('click', () => {
+  const b = ui.inspect;
+  if (!game || !b) return;
+  let n = 0;
+  for (const h of nearbyHelpers(b)) if (game.sendArmy(h.src.id, b.id, 0, 1).ok) n++;
+  if (n && b.owner === 0) { play('rally'); toast(`🛡️ Forsterkninger fra ${n} baser er på vei til ${b.base.name}.`, 'good'); }
+  else if (n) { play('send'); toast(`⚔️ ${n} ${n === 1 ? 'hær marsjerer' : 'hærer marsjerer'} mot ${b.base.name}.`, 'info'); advanceHint(0); }
+  showInfo();
+});
 $('btn-rally').addEventListener('click', () => {
   const b = ui.inspect;
   if (!game || !b || b.owner !== 0) return;
@@ -287,7 +349,7 @@ $('btn-mute').addEventListener('click', () => {
   if (!isMuted()) { unlock(); play('tap'); }
 });
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden && game && !game.over) { paused = true; $('btn-pause').textContent = '▶'; }
+  if (document.hidden && game && !game.over) { paused = true; $('btn-pause').textContent = '▶'; saveGame(); }
 });
 
 // Meny
@@ -298,10 +360,14 @@ for (const b of $('diff').querySelectorAll('button')) {
     for (const o of $('diff').querySelectorAll('button')) o.classList.toggle('on', o === b);
   });
 }
-$('btn-start').addEventListener('click', startGame);
-$('btn-again').addEventListener('click', startGame);
+$('btn-start').addEventListener('click', () => startGame());
+$('btn-again').addEventListener('click', () => startGame());
+$('btn-continue').addEventListener('click', () => {
+  const g = Game.load(loadSaved());
+  if (g) startGame(g); else { localStorage.removeItem(SAVE_KEY); showContinue(); }
+});
 $('btn-menu').addEventListener('click', () => {
-  $('end').classList.add('hidden'); $('menu').classList.remove('hidden'); showStats();
+  $('end').classList.add('hidden'); $('menu').classList.remove('hidden'); showStats(); showContinue();
   game = null; startDemo();
 });
 
@@ -481,6 +547,7 @@ function updateHud() {
 }
 
 function endGame() {
+  localStorage.removeItem(SAVE_KEY);
   const o = game.over, p = game.player;
   const before = rankOf(stats.points);
   let stars = 0, gained = 0;
@@ -556,6 +623,7 @@ function frame(now) {
 }
 requestAnimationFrame(frame);
 showStats();
+showContinue();
 startDemo();
 
 // For feilsøking i konsollen

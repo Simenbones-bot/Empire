@@ -18,6 +18,7 @@
 </head>
 <body class="in-menu">
   <canvas id="map"></canvas>
+  <div id="vignette"></div>
 
   <header id="hud-top" class="hud">
     <div class="stat" id="stat-land" title="Andel av landet">🗺️ <b>0%</b></div>
@@ -57,7 +58,10 @@
             <div id="info-title"></div>
             <div id="info-sub"></div>
           </div>
-          <button id="btn-rally" class="pill hidden">⚑ Samlingspunkt</button>
+          <div class="info-btns">
+            <button id="btn-rally" class="pill hidden">⚑ Samle her</button>
+            <button id="btn-all" class="pill hidden">⚔️ Alle naboer</button>
+          </div>
         </div>
         <div class="info-stats">
           <div title="Forsvarsfaktor: hvor mye sterkere hver forsvarer er">🛡️ <b id="info-def"></b> <small>forsvar</small></div>
@@ -98,7 +102,7 @@
       <p class="sub">Voks. Forsk. Erobre.</p>
       <div id="rank" class="rank"></div>
       <ul class="howto">
-        <li>🎯 <b>Mål:</b> ta fiendenes hovedsteder ★. Faller en hovedstad, faller riket. Pass på din egen!</li>
+        <li>🎯 <b>Mål:</b> ta fiendenes hovedsteder ★. Faller en hovedstad, underkaster hele riket seg erobreren. Pass på din egen!</li>
         <li>🏰 Landet er delt i provinser. Ta <b>basen</b> i midten, så får du hele provinsen.</li>
         <li>👆 Trykk hvor som helst i en av <b class="blue">dine</b> provinser, så på målet. Eller dra.</li>
         <li>🏔️ Terrenget teller: sletter gir mest inntekt, men en <b>borg i fjellet</b> holdes med få soldater.</li>
@@ -110,6 +114,9 @@
           <li>⚖️ Glidebryteren velger <b>militær</b> eller <b>teknologi</b>. Flere baser gir plass til en større hær.</li>
           <li>💥 Fra Krutt river kanonene murene, så borger og fjell beskytter mindre.</li>
           <li>🛡️ Forsvareren har alltid fordel. Angrip med overmakt. Hærer som møtes på veien, kjemper.</li>
+          <li>⚔️ Trykk på en fiendtlig base for å angripe med <b>alle naboene dine</b> på en gang.</li>
+          <li>🏰 En beleiret hovedstad får inn færre nye soldater. Stor overmakt avgjør beleiringer raskt.</li>
+          <li>💾 Partiet lagres av seg selv, så du kan lukke appen og fortsette senere.</li>
           <li>⛵ Angrep over vann krever skip og koster dyrt.</li>
           <li>🔬 Når andre finner ny teknologi, blir det billigere for deg å ta igjen, så lenge du ikke er altfor langt bak.</li>
         </ul>
@@ -119,6 +126,7 @@
         <button data-d="normal" class="on">Normal</button>
         <button data-d="hard">Vanskelig</button>
       </div>
+      <button id="btn-continue" class="big continue hidden">Fortsett</button>
       <button id="btn-start" class="big">Start</button>
       <p class="stats" id="stats"></p>
     </div>

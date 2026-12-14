@@ -32,15 +32,16 @@ export const CONFIG = {
   troopsPerIncome: 0.35,     // soldater per inntektspoeng brukt på militæret
   defenderBonus: 1.5,        // forsvareren er alltid sterkere (angriper taper mer)
   capitalBonus: 1.3,         // ekstra forsvar i hovedstaden
-  capitalIncome: 2,
-  capitalGuard: 6,           // så mange blir alltid igjen i hovedstaden når du sender tropper          // ekstra inntekt fra hovedstaden
+  capitalIncome: 2,          // ekstra inntekt fra hovedstaden
+  capitalGuard: 10,          // så mange blir alltid igjen i hovedstaden når du sender tropper
   rallyEvery: 6,             // sekunder mellom hver gang nye styrker sendes til samlingspunktet
   rallyMin: 12,              // minst så mange nye soldater før de marsjerer
-  rallyKeep: 6,              // så mange blir alltid igjen i hovedstaden
+  rallyKeep: 10,             // så mange blir alltid igjen i hovedstaden
   capitalCap: 150,           // maks soldater som venter i hovedstaden
   baseSupply: 30,            // forsyning: hvor mange soldater riket kan holde ...
   capitalSupply: 30,         // ... pluss hver base (se BASES) og ekstra for hovedstaden
-  siegeTime: 4,              // sekunder en jevn kamp om en rute varer
+  siegeTime: 7,              // hvor lenge en jevn beleiring varer (sekunder, omtrent)
+  besiegedSupply: 0.4,       // andel av nye soldater som kommer inn i en beleiret hovedstad
   siegeMinRate: 1.5,         // minste kamptempo (styrke per sekund)
   seaTier: 2,                // teknologinivå som låser opp sjøangrep
   seaSurvival: [0, 0, 0.45, 0.5, 0.6, 0.7], // andel som overlever overfarten
@@ -59,6 +60,7 @@ export const CONFIG = {
   surrenderShare: 0.65,      // eier du 65 % av landet, overgir fiendene seg
   siegeBreakTier: 2,         // fra nivået etter dette river kanoner murene ...
   siegeBreakPerTier: 0.22,   // ... og fjerner så stor andel av mur- og terrengbonusen per nivå
+  surrenderKeep: 0.5,        // andel av garnisonene som blir igjen når et rike underkaster seg
   aiMaxAttacks: 2,           // så mange angrep en AI kan starte per tenkerunde
   diffusionMaxGap: 2,        // ligger du mer enn 2 nivåer bak lederen, får du ingen spredning
   diffusionBase: 0.12,       // rabatt når ett annet rike kjenner neste nivå ...
@@ -67,9 +69,10 @@ export const CONFIG = {
 };
 
 export const DIFFICULTY = {
-  easy:   { label: 'Lett',      aiIncome: 0.8, think: 1.8 },
-  normal: { label: 'Normal',    aiIncome: 1.0, think: 1.2 },
-  hard:   { label: 'Vanskelig', aiIncome: 1.25, think: 0.8 },
+  // grace = sekunder før AI-ene angriper hovedsteder, margin = hvor stor overmakt de vil ha
+  easy:   { label: 'Lett',      aiIncome: 0.75, think: 1.8, grace: 360, margin: 1.25 },
+  normal: { label: 'Normal',    aiIncome: 1.0,  think: 1.2, grace: 210, margin: 1.05 },
+  hard:   { label: 'Vanskelig', aiIncome: 1.2,  think: 0.8, grace: 120, margin: 0.95 },
 };
 
 export const FACTIONS = [
@@ -83,7 +86,7 @@ export const FACTIONS = [
 export const PERSONAS = {
   warlord:  { label: 'Krigersk',  icon: '🗡️', military: 0.68, margin: 1.15, reach: 5 },
   scholar:  { label: 'Lærd',      icon: '📜', military: 0.42, margin: 1.45, reach: 3 },
-  guardian: { label: 'Forsiktig', icon: '🛡️', military: 0.55, margin: 1.6,  reach: 3 },
+  guardian: { label: 'Forsiktig', icon: '🐢', military: 0.55, margin: 1.6,  reach: 3 },
 };
 
 export const NEUTRAL = { name: 'Frie stammer', color: '#a8a29e', dark: '#57534e' };

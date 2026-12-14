@@ -81,7 +81,6 @@ export class Renderer {
     }
     this.attach(game);
     this.buildBase(game);
-    this.buildVignette();
     this.terrSig = null;
   }
 
@@ -353,15 +352,6 @@ export class Renderer {
       g.fillStyle = gr; g.fillRect(0, 0, 256, 160);
     }
     return c;
-  }
-
-  buildVignette() {
-    const { W, H, dpr } = this;
-    const c = this.vignette = makeCanvas(W * dpr, H * dpr), g = c.getContext('2d');
-    g.setTransform(dpr, 0, 0, dpr, 0, 0);
-    const gr = g.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.45, W / 2, H / 2, Math.max(W, H) * 0.78);
-    gr.addColorStop(0, 'rgba(0,0,0,0)'); gr.addColorStop(1, 'rgba(2,10,20,0.55)');
-    g.fillStyle = gr; g.fillRect(0, 0, W, H);
   }
 
   // ---------- Riker og grenser (bygges kun når eierskap endrer seg) ----------
@@ -778,7 +768,6 @@ export class Renderer {
     if (ui.drag && ui.drag.from && ui.drag.x != null) this.drawDragArrow(ctx, ui.drag, rt);
 
     ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.drawImage(this.vignette, 0, 0);
   }
 
   drawDragArrow(ctx, drag, rt) {

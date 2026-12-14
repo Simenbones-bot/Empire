@@ -57,6 +57,7 @@ export class AI {
       for (const id of prev.keys()) {
         const t = g.tiles[id];
         if (t.owner === this.id || enRoute.has(id)) continue;
+        if (t.capital && g.time < g.diff.grace) continue;
         let legs = 0, sea = false, c = id;
         while (c !== src.id) { const p = prev.get(c); if (p.sea) sea = true; legs++; c = p.id; }
         if (legs > this.p.reach) continue;
@@ -66,10 +67,10 @@ export class AI {
         const pv = g.previewBattle(eff, this.id, t, seaLast);
         if (!pv.win) continue;
         const margin = pv.att / Math.max(1, pv.def);
-        if (margin < this.p.margin * boldness) continue;
+        if (margin < this.p.margin * g.diff.margin * boldness) continue;
         let value = g.provinceIncome(t) + (t.capital ? 12 : 0) + (t.owner === 0 ? 0.6 : 0);
         if (t.owner < 0) value += 0.5; // billig ekspansjon
-        if (leader && t.owner === leader.id && leader.id !== this.id) value += 1.5;
+        if (leader && t.owner === leader.id && leader.id !== this.id && leader.ai) value += 1.5;
         const cost = pv.def / g.power(this.id) + (sea ? 15 : 0);
         options.push({ src, t, sea, score: value / (cost + 3) * Math.min(margin, 2.5) / (1 + 0.3 * legs) });
       }
@@ -79,6 +80,8 @@ export class AI {
     let n = 0;
     for (const o of options) {
       if (this.used.has(o.src.id) || enRoute.has(o.t.id)) continue;
+      // Oppsamlingsbasen sparer troppene til felttogets mål
+      if (this.campaign && o.src.id === this.campaign.stage && o.t.id !== this.campaign.target) continue;
       this.used.add(o.src.id);
       // Send bare det som trengs (med margin), resten blir igjen
       const need = o.t.troops * g.power(o.t.owner) * g.defenseFactor(o.t, this.id) / g.power(this.id) /
@@ -92,23 +95,40 @@ export class AI {
     }
   }
 
-  // Sett samlingspunkt ved fronten der fienden er sterkest, og flytt bakre garnisoner fram
+  // Felttog: velg ett mål (helst en fiendtlig hovedstad), samle hæren i en egen base ved siden av,
+  // og slå til når styrken holder. Uten et slikt fokus sprer AI-en seg og ingenting avgjøres.
   reinforce(f) {
     const g = this.game;
     const mine = g.bases.filter(t => t.owner === this.id);
-    const threatOf = b => g.map.adj.get(b.id).reduce((s, e) => {
-      const nb = g.tiles[e.to];
-      return s + (nb.owner >= 0 && nb.owner !== this.id ? nb.troops * g.power(nb.owner) + 5 : nb.owner < 0 ? 1 : 0);
-    }, 0);
     const front = mine.filter(b => g.isFrontier(b));
     if (!front.length) return;
-    const hot = front.slice().sort((a, b) => threatOf(b) - threatOf(a))[0];
+    let best = null;
+    for (const st of front) {
+      for (const e of g.map.adj.get(st.id)) {
+        if (e.sea) continue;
+        const t = g.tiles[e.to];
+        if (t.owner === this.id || t.owner < 0) continue;
+        if (t.capital && g.time < g.diff.grace) continue;
+        const def = t.troops * g.power(t.owner) * g.defenseFactor(t, this.id) / g.power(this.id);
+        const value = (t.capital ? 6 : 1) * (g.provinceIncome(t) + 2);
+        const score = value / (def + 10);
+        if (!best || score > best.score) best = { st, t, score };
+      }
+    }
+    // Ingen fiender ved grensen ennå: samle ved fronten mot nøytrale
+    const stage = best ? best.st : front[0];
+    this.campaign = best ? { stage: stage.id, target: best.t.id } : null;
     const cap = g.capitalOf(f);
-    if (hot && cap && hot !== cap) g.setRally(this.id, hot.id);
-    else f.rally = -1;
-    // Store bakre styrker flyttes, maks to per runde
+    if (cap && stage !== cap) g.setRally(this.id, stage.id); else f.rally = -1;
+    // Store bakre styrker flyttes fram, maks to per runde
     const movers = mine.filter(t => t.troops >= CONFIG.aiReinforceMin && !this.used?.has(t.id) &&
-      !front.includes(t)).sort((a, b) => b.troops - a.troops).slice(0, 2);
-    for (const t of movers) g.sendArmy(t.id, hot.id, this.id, t.capital ? 0.6 : 0.9);
+      t !== stage && !front.includes(t)).sort((a, b) => b.troops - a.troops).slice(0, 2);
+    for (const t of movers) g.sendArmy(t.id, stage.id, this.id, t.capital ? 0.6 : 0.9);
+    // Slå til fra oppsamlingsbasen når den er sterk nok
+    if (best) {
+      const pv = g.previewBattle(Math.floor(stage.troops) - 1, this.id, best.t);
+      if (pv.att > pv.def * this.p.margin * g.diff.margin) g.sendArmy(stage.id, best.t.id, this.id, 0.85);
+    }
   }
+
 }

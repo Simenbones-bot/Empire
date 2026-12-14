@@ -285,3 +285,15 @@ body[data-era="3"] { --panel: linear-gradient(180deg, rgba(64, 22, 26, 0.93), rg
 body[data-era="4"] { --panel: linear-gradient(180deg, rgba(46, 44, 44, 0.94), rgba(22, 21, 21, 0.94)); --edge: rgba(245, 158, 11, 0.35); --gold: #f59e0b; }
 body[data-era="5"] { --panel: linear-gradient(180deg, rgba(14, 34, 52, 0.9), rgba(6, 16, 28, 0.9)); --edge: rgba(94, 234, 212, 0.4); --gold: #5eead4; --title: system-ui, -apple-system, "Segoe UI", sans-serif; }
 body[data-era="5"] #tech-name { letter-spacing: 2px; text-transform: uppercase; }
+
+/* Mørkere kanter rundt kartet (CSS i stedet for å tegne et helt lerret hver frame) */
+#vignette { position: fixed; inset: 0; pointer-events: none; z-index: 1;
+  background: radial-gradient(ellipse at center, rgba(0,0,0,0) 55%, rgba(2,10,20,0.55) 100%); }
+
+.big.continue { background: linear-gradient(180deg, #86efac, #22c55e 45%, #15803d); box-shadow: 0 4px 0 #14532d, 0 8px 20px rgba(0,0,0,0.5), inset 0 1px 0 rgba(255,255,255,0.7); color: #052e16; }
+.big small { display: block; font-family: system-ui, sans-serif; font-size: 12px; letter-spacing: 0; font-weight: 700; opacity: .8; }
+
+#btn-all { padding: 6px 10px; font-size: 12px; white-space: nowrap; flex: none; }
+#btn-all.win { border-color: #4ade80; background: linear-gradient(180deg, #16a34a, #166534); }
+#btn-all.lose { border-color: #f87171; opacity: .9; }
+.info-btns { display: flex; gap: 5px; flex: none; }
