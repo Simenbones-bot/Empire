@@ -11,9 +11,12 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="icon.svg">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cinzel:wght@700;900&display=swap">
   <link rel="stylesheet" href="css/style.css">
 </head>
-<body>
+<body class="in-menu">
   <canvas id="map"></canvas>
 
   <header id="hud-top" class="hud">
@@ -30,10 +33,11 @@
       <span id="tech-next"></span>
       <span id="tech-diff" class="badge hidden"></span>
     </div>
-    <div class="bar"><div id="tech-bar"></div></div>
+    <div class="tech-sub"><div id="tech-pips"></div><div class="bar"><div id="tech-bar"></div></div></div>
   </div>
 
   <div id="toasts"></div>
+  <div id="banner" class="banner"></div>
   <div id="hint" class="hidden"></div>
 
   <footer id="hud-bottom" class="hud">
@@ -52,6 +56,18 @@
 
   <div id="menu" class="overlay">
     <div class="card">
+      <svg class="crest" viewBox="0 0 120 120" aria-hidden="true">
+        <defs>
+          <linearGradient id="cg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#60a5fa"/><stop offset="1" stop-color="#1e40af"/></linearGradient>
+          <linearGradient id="gg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fde68a"/><stop offset="1" stop-color="#b7791f"/></linearGradient>
+        </defs>
+        <polygon points="60,6 107,33 107,87 60,114 13,87 13,33" fill="url(#gg)"/>
+        <polygon points="60,14 100,37 100,83 60,106 20,83 20,37" fill="url(#cg)"/>
+        <path d="M34 78h52v-26l-7 0v-8h-6v8h-6v-14h-6v-6h-6v6h-6v14h-6v-8h-6v8h-7z" fill="#f5efe0"/>
+        <path d="M55 78v-12a5 5 0 0 1 10 0v12z" fill="#4a3826"/>
+        <path d="M60 30v-14" stroke="#4a3826" stroke-width="2"/>
+        <path d="M60 16h14l-3 4 3 4h-14z" fill="#ef4444"/>
+      </svg>
       <h1>EMPIRE</h1>
       <p class="sub">Voks. Forsk. Erobre.</p>
       <ul class="howto">

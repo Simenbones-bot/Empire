@@ -9,6 +9,8 @@ const canvas = $('map');
 const renderer = new Renderer(canvas);
 
 let game = null, ais = [], paused = false, speed = 1, share = 1;
+let demo = null, demoAis = [];   // levende kart bak menyen
+const demoUi = { selected: null, reach: null, drag: null };
 let difficulty = localStorage.getItem('empire.diff') || 'normal';
 const ui = { selected: null, reach: null, drag: null };
 let hintStep = 0;
@@ -31,7 +33,19 @@ function gridSize() {
   return { cols, rows };
 }
 
+// Et kart der fire AI-riker kjemper, som bakgrunn for menyen
+function startDemo() {
+  const { cols, rows } = gridSize();
+  demo = new Game({ cols, rows, seed: (Math.random() * 1e9) | 0, difficulty: 'normal' });
+  demo.factions[0].ai = true;
+  demoAis = demo.factions.map(f => new AI(demo, f.id));
+  document.body.classList.add('in-menu');
+  layout();
+}
+
 function startGame() {
+  demo = null; demoAis = [];
+  document.body.classList.remove('in-menu');
   const { cols, rows } = gridSize();
   game = new Game({ cols, rows, seed: (Math.random() * 1e9) | 0, difficulty });
   ais = game.factions.filter(f => f.ai).map(f => new AI(game, f.id));
@@ -41,6 +55,7 @@ function startGame() {
   $('menu').classList.add('hidden'); $('end').classList.add('hidden');
   $('toasts').innerHTML = '';
   stats.played++; saveStats();
+  lastTier = 0;
   hintStep = localStorage.getItem('empire.tutorialDone') ? 99 : 0;
   showHint();
   buildRivals();
@@ -49,7 +64,10 @@ function startGame() {
 }
 
 function layout() {
-  if (!game) return;
+  if (!game) {
+    if (demo) renderer.layout(demo, window.innerWidth, window.innerHeight, 0, 0);
+    return;
+  }
   const top = $('tech').getBoundingClientRect().bottom + 4;
   const bottom = window.innerHeight - $('hud-bottom').getBoundingClientRect().top;
   renderer.layout(game, window.innerWidth, window.innerHeight, top, bottom);
@@ -183,10 +201,13 @@ for (const b of $('diff').querySelectorAll('button')) {
 }
 $('btn-start').addEventListener('click', startGame);
 $('btn-again').addEventListener('click', startGame);
-$('btn-menu').addEventListener('click', () => { $('end').classList.add('hidden'); $('menu').classList.remove('hidden'); showStats(); });
+$('btn-menu').addEventListener('click', () => {
+  $('end').classList.add('hidden'); $('menu').classList.remove('hidden'); showStats();
+  game = null; startDemo();
+});
 
 // ---------- Meldinger ----------
-let lastLossToast = 0;
+let lastLossToast = 0, lastTier = 0;
 function toast(text, kind = 'info') {
   const el = document.createElement('div');
   el.className = 'toast ' + kind; el.textContent = text;
@@ -195,8 +216,31 @@ function toast(text, kind = 'info') {
   while (box.children.length > 2) box.firstChild.remove();
   setTimeout(() => el.remove(), 3500);
 }
+// Stort banner midt på skjermen for de viktigste øyeblikkene
+let bannerTimer = 0;
+function banner(icon, title, sub, kind = 'tech') {
+  const el = $('banner');
+  el.className = 'banner ' + kind;
+  el.innerHTML = `<div class="b-icon">${icon}</div><div class="b-title">${title}</div><div class="b-sub">${sub}</div>`;
+  void el.offsetWidth; el.classList.add('show');
+  clearTimeout(bannerTimer);
+  bannerTimer = setTimeout(() => el.classList.remove('show'), 2600);
+}
+
 function drainEvents() {
+  const p = game.player;
+  if (p.tier !== lastTier) {
+    if (p.tier > lastTier) {
+      const T = TIERS[p.tier];
+      banner(T.icon, 'Ny teknologi!', `${T.name}: ${T.note}`, 'tech');
+      $('tech').classList.remove('levelup'); void $('tech').offsetWidth; $('tech').classList.add('levelup');
+    }
+    lastTier = p.tier;
+  }
   for (const ev of game.events) {
+    if (ev.text.startsWith('🏰 Du erobret hovedstaden')) banner('🏰', 'Hovedstad erobret!', ev.text.replace('🏰 ', ''), 'good');
+    if (ev.text.startsWith('☠️')) banner('☠️', 'Et rike har falt', ev.text.replace('☠️ ', ''), 'good');
+    if (ev.text.startsWith('⚠️')) banner('⚠️', 'Hovedstaden er tapt!', 'Hovedstaden flyttes til en annen by.', 'bad');
     if (ev.text.includes('tok en av rutene dine')) {
       if (game.time - lastLossToast < 6) continue;
       lastLossToast = game.time;
@@ -219,6 +263,7 @@ function updateHud() {
   $('stat-income').querySelector('b').textContent = p.income.toFixed(1);
   const T = TIERS[p.tier];
   $('tech-icon').textContent = T.icon; $('tech-name').textContent = T.name;
+  $('tech-pips').innerHTML = TIERS.map((x, i) => `<i class="${i <= p.tier ? 'on' : ''}" title="${x.name}"></i>`).join('');
   if (p.tier < TIERS.length - 1) {
     const cost = game.techCost(p);
     const next = TIERS[p.tier + 1];
@@ -280,11 +325,22 @@ function frame(now) {
     hudTimer -= dt;
     if (hudTimer <= 0) { hudTimer = 0.2; updateHud(); if (ui.selected) ui.reach = computeReach(ui.selected); }
     renderer.draw(game, ui);
+  } else if (demo) {
+    acc += dt * 2;
+    while (acc >= STEP) {
+      acc -= STEP;
+      demo.step(STEP);
+      for (const ai of demoAis) ai.update(STEP);
+      demo.events.length = 0;
+      if (demo.over || demo.time > 600) { startDemo(); break; }
+    }
+    renderer.draw(demo, demoUi);
   }
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
 showStats();
+startDemo();
 
 // For feilsøking i konsollen
 window.__empire = { get game() { return game; } };
