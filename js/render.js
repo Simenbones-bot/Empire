@@ -417,6 +417,12 @@ export class Renderer {
     }
     // Feltslag på veiene
     for (const fx of game.fx) {
+      if (fx.kind === 'coin') {
+        // En karavane kom fram med gull
+        const t = game.tiles[fx.tile];
+        this.floats.push({ x: t.x + (Math.random() - 0.5) * this.size * 0.4, y: t.y - this.size * 0.55, text: `+${fx.amount} 🪙`, color: '#fde68a', age: 0, life: 1.3, small: true });
+        continue;
+      }
       const a = game.tiles[fx.from], b = game.tiles[fx.tile];
       const x = a.x + (b.x - a.x) * fx.t, y = a.y + (b.y - a.y) * fx.t;
       this.rings.push({ x, y, color: '#ffd36b', age: 0, life: 0.7, r0: this.size * 0.2, r1: this.size * 1.2 });
@@ -597,6 +603,38 @@ export class Renderer {
     }
     ctx.globalAlpha = 1;
 
+    // Handel: gullstiplede veier for dine handelsruter, og karavaner som går fram og tilbake
+    if (game.routes && game.routes.length) {
+      ctx.lineWidth = Math.max(1.5, s * 0.1);
+      ctx.setLineDash([s * 0.08, s * 0.22]); ctx.lineDashOffset = -rt * s * 0.4;
+      for (const r of game.routes) {
+        if (!r.owners.includes(0)) continue;
+        const path = game.edge(r.a, r.b).tiles;
+        ctx.strokeStyle = r.blocked ? 'rgba(239,68,68,0.55)' : r.foreign ? 'rgba(253,230,138,0.95)' : 'rgba(250,204,21,0.75)';
+        ctx.beginPath();
+        path.forEach((id, i) => { const t = game.tiles[id]; i ? ctx.lineTo(t.x, t.y) : ctx.moveTo(t.x, t.y); });
+        ctx.stroke();
+      }
+      ctx.setLineDash([]);
+      for (const r of game.routes) {
+        const path = game.edge(r.a, r.b).tiles;
+        if (r.blocked) {
+          if (!r.owners.includes(0)) continue;
+          const m = game.tiles[path[Math.floor(path.length / 2)]];
+          drawChip(ctx, m.x, m.y, '✕', '#b91c1c', Math.max(8, s * 0.3));
+          continue;
+        }
+        // Posisjon langs veien: 0→1 fram, 1→2 tilbake
+        const ph = r.phase < 1 ? r.phase : 2 - r.phase;
+        const u = ph * (path.length - 1), i = Math.min(path.length - 2, Math.floor(u)), k = u - i;
+        const p = game.tiles[path[i]], q = game.tiles[path[i + 1]];
+        const x = p.x + (q.x - p.x) * k, y = p.y + (q.y - p.y) * k;
+        const dir = (r.phase < 1 ? q.x - p.x : p.x - q.x) >= 0 ? 1 : -1;
+        const f = game.factions[r.phase < 1 ? r.owners[0] : r.owners[1]];
+        drawCaravan(ctx, x, y + s * 0.12, s * 0.55, f, dir, game.time * 6 + r.a);
+      }
+    }
+
     // Ruter for egne hærer på vei
     ctx.lineWidth = Math.max(1.5, s * 0.08); ctx.strokeStyle = 'rgba(255,255,255,0.6)';
     ctx.setLineDash([s * 0.18, s * 0.22]); ctx.lineDashOffset = -rt * s * 0.8;
@@ -704,6 +742,17 @@ export class Renderer {
         f.color, dOwner ? dOwner.color : '#57534e');
     }
 
+    // Marked: en gullmynt med nivået ved byen
+    for (const t of game.bases) {
+      if (!t.market) continue;
+      const x = t.x - s * 0.62, y = t.y - s * 0.5, r = Math.max(6, s * 0.2);
+      ctx.fillStyle = '#facc15'; ctx.strokeStyle = '#7c5a10'; ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.arc(x, y, r, 0, TAU); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#5b3d07'; ctx.font = `900 ${Math.round(r * 1.2)}px system-ui, sans-serif`;
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText(String(t.market), x, y + r * 0.08);
+    }
+
     // Hærer på marsj (sortert så de som står lenger ned tegnes sist)
     const list = [];
     for (let i = 0; i < game.armies.length; i++) {
@@ -754,6 +803,7 @@ export class Renderer {
       for (const tg of ui.targets) {
         const t = tg.t;
         if (tg.move) drawChip(ctx, t.x, t.y - s * 0.95, `⇢ ${tg.men}`, '#2563eb', fs);
+        else if (tg.partner) drawChip(ctx, t.x, t.y - s * 0.95, '🤝', '#a16207', fs);
         else drawChip(ctx, t.x, t.y - s * 0.95, tg.win ? '✓' : `✗ ${tg.need}`, tg.win ? '#16a34a' : '#b91c1c', fs);
       }
     }
@@ -801,7 +851,8 @@ export class Renderer {
         f.age += dt;
         if (f.age >= f.life) continue;
         this.floats[k++] = f;
-        const u = f.age / f.life, y = f.y - u * s * 1.4;
+        const u = f.age / f.life, y = f.y - u * s * (f.small ? 0.8 : 1.4);
+        ctx.font = `900 ${Math.max(f.small ? 9 : 12, Math.round(s * (f.small ? 0.34 : 0.5)))}px system-ui, sans-serif`;
         ctx.globalAlpha = u < 0.7 ? 1 : 1 - (u - 0.7) / 0.3;
         ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(0,0,0,0.7)'; ctx.strokeText(f.text, f.x, y);
         ctx.fillStyle = f.color; ctx.fillText(f.text, f.x, y);
@@ -879,6 +930,23 @@ function drawBadge(ctx, x, y, n, fs, fill, edge, glow) {
 }
 
 // Lite merke med tekst (mål-merker og varsler)
+// Karavane: en liten vogn med en gullsekk, i rikets farge
+function drawCaravan(ctx, x, y, w, f, dir, t) {
+  const bob = Math.sin(t) * w * 0.04;
+  ctx.save(); ctx.translate(x, y + bob); ctx.scale(dir, 1);
+  ctx.fillStyle = 'rgba(0,0,0,0.25)';
+  ctx.beginPath(); ctx.ellipse(0, w * 0.3, w * 0.5, w * 0.12, 0, 0, TAU); ctx.fill();
+  ctx.strokeStyle = '#3b2a17'; ctx.lineWidth = Math.max(1, w * 0.06);
+  ctx.beginPath(); ctx.moveTo(w * 0.32, -w * 0.02); ctx.lineTo(w * 0.55, -w * 0.12); ctx.stroke();   // drag
+  ctx.fillStyle = f.color;
+  ctx.fillRect(-w * 0.36, -w * 0.12, w * 0.68, w * 0.24); ctx.strokeRect(-w * 0.36, -w * 0.12, w * 0.68, w * 0.24);
+  ctx.fillStyle = '#facc15';
+  ctx.beginPath(); ctx.arc(-w * 0.05, -w * 0.22, w * 0.16, 0, TAU); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = '#3b2a17';
+  for (const wx of [-w * 0.22, w * 0.18]) { ctx.beginPath(); ctx.arc(wx, w * 0.16, w * 0.1, 0, TAU); ctx.fill(); }
+  ctx.restore();
+}
+
 function drawChip(ctx, x, y, text, fill, fs) {
   ctx.font = `900 ${Math.round(fs)}px system-ui, -apple-system, sans-serif`;
   const w = Math.max(fs * 1.5, ctx.measureText(text).width + fs * 0.9), h = fs * 1.35;

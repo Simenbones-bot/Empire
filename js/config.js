@@ -30,6 +30,8 @@ export const CONFIG = {
   landFraction: 0.66,
   baseIncome: 3,             // grunninntekt for hvert rike
   troopsPerIncome: 0.35,     // soldater per inntektspoeng brukt på militæret
+  upkeep: 0.06,              // lønn: hver soldat koster så mye inntekt per sekund
+  upkeepFloor: 0.25,         // inntekten etter lønn blir aldri lavere enn denne andelen
   defenderBonus: 1.5,        // forsvareren er alltid sterkere (angriper taper mer)
   capitalBonus: 1.3,         // ekstra forsvar i hovedstaden
   capitalIncome: 2,          // ekstra inntekt fra hovedstaden
@@ -68,6 +70,29 @@ export const CONFIG = {
   diffusionBase: 0.12,       // rabatt når ett annet rike kjenner neste nivå ...
   diffusionPerExtra: 0.06,   // ... og litt mer for hvert ekstra rike som kjenner det
   diffusionMax: 0.24,
+};
+
+// Handel og gull: byer som er koblet med vei handler og gir gull 🪙. Gull brukes på marked og leiesoldater.
+export const TRADE = {
+  value: 0.55,              // gull per sekund fra en handelsrute mellom to byer
+  capitalMarket: 1,         // hovedstaden teller som et marked på nivå 1
+  marketTrade: 0.5,         // hver markedsnivå i en ende gir +50 % på ruta
+  marketIncome: 0.2,        // hvert markedsnivå gir +20 % inntekt i provinsen
+  marketCost: [60, 150],    // pris for marked nivå 1 og 2
+  tax: 0.4,                 // hovedstaden gir litt gull av seg selv (skatt)
+  foreign: 1.6,             // handel med et annet rike gir mer (til begge)
+  caravanSpeed: 0.7,        // ruter per sekund for karavanene (bare til tegning)
+  plunderLoad: 6,           // en fiendtlig hær som går over ruta, stjeler så mange sekunders handel
+  plunderShare: 0.25,       // tar du en by, plyndrer du så stor del av eierens gull
+  mercMen: 10,              // leiesoldater kommer i flokker på 10 ...
+  mercCost: 25,             // ... og koster så mye (mer for hvert teknologinivå)
+  mercPerTier: 0.3,
+  treatyMinTime: 90,        // en avtale varer minst så lenge før AI vurderer å bryte den
+  treatyCooldown: 45,       // så lenge før du kan spørre samme rike igjen
+  grudge: 150,              // bryter du en avtale (eller angriper), vil de ikke handle på en stund
+  // AI godtar en avtale når deres styrke er under så mange ganger din, og bryter den over ...
+  accept: { scholar: 2.4, guardian: 1.5, warlord: 0.9 },
+  betray: { scholar: 3.2, guardian: 2.4, warlord: 1.5 },
 };
 
 export const DIFFICULTY = {

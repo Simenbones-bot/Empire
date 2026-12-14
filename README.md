@@ -35,6 +35,14 @@ Et lett og mobilvennlig strategispill: voks, forsk og erobre.
 - Du starter med 🏹 pil og bue og låser opp Bronse, Jern og skip, Krutt, Industri og Moderne.
 - **Teknologispredning:** når noen har oppdaget et nivå, blir det billigere for andre å ta igjen. Ligger du mer enn to nivåer bak lederen, får du ingen rabatt.
 
+## Økonomi og handel
+- **Handelsruter:** byer (og hovedsteder) som er naboer langs en vei, handler med hverandre. Karavaner går fram og tilbake og gir gull 🪙 til begge ender. Hovedstaden gir litt skatt av seg selv.
+- **Plyndring:** en fiendtlig hær på veien stenger ruta og stjeler en karavanelast. Tar du en by, plyndrer du en del av eierens gull. En beleiret by handler ikke.
+- **Gull brukes på** ⚖️ marked (to nivåer: mer inntekt i provinsen og mer handel) og ⚔️ leiesoldater (10 soldater med en gang, også over forsyningstaket).
+- **Handelsavtaler:** trykk på en fremmed base og velg «🤝 Handel». Svaret avhenger av personligheten og styrkeforholdet. Med avtale handler byene langs grensen (mer enn hjemme), og de angriper deg ikke. Du må bryte avtalen (to trykk) før du kan angripe dem, og AI-en bryter den når den føler seg sterk nok.
+- **Lønn til hæren:** hver soldat koster inntekt (`CONFIG.upkeep`). En stor hær gir mindre til forskning og nye soldater. Inntekt og lønn vises under glidebryteren.
+- Tallene ligger i `TRADE` i `js/config.js`. AI-ene bruker gull på marked og nødhjelp med leiesoldater; krigerske riker bruker leiesoldater til angrep bare på Vanskelig.
+
 ## Slik spiller du
 - Trykk hvor som helst i en av dine provinser, så på målet. Eller dra fra provins til provins.
 - Når du drar, viser spillet om angrepet vinner (og omtrent hvor mange som overlever), eller hvor mange som trengs.

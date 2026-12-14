@@ -1,5 +1,5 @@
 // Enkel, men aggressiv AI som tenker i baser og provinser.
-import { CONFIG, PERSONAS } from './config.js';
+import { CONFIG, PERSONAS, TRADE } from './config.js';
 
 export class AI {
   constructor(game, factionId) {
@@ -18,6 +18,7 @@ export class AI {
     this.timer = g.diff.think * (0.7 + Math.random() * 0.6);
 
     this.adjustBudget(f);
+    this.economy(f);
     this.attack(f);
     this.round++;
     if (this.round % CONFIG.aiReinforceEvery === 0) this.reinforce(f);
@@ -43,6 +44,36 @@ export class AI {
     f.military = Math.max(0.2, Math.min(0.85, m));
   }
 
+  // Gull: leiesoldater til en base som holder på å falle, ellers marked i den rikeste byen.
+  // Krigerske riker sparer heller til leiesoldater ved fronten. Avtaler brytes når de føler seg sterke nok.
+  economy(f) {
+    const g = this.game;
+    if (f.treaty) {
+      const ratio = g.strength(f) / Math.max(1, g.strength(g.player));
+      const big = g.player.tiles > g.map.landCount * 0.5;
+      if (g.time - f.treatyAt > TRADE.treatyMinTime && (ratio > (TRADE.betray[f.persona] ?? 2) || big)) g.breakTreaty(this.id, true);
+    }
+    const merc = g.mercCost(this.id);
+    for (const sg of g.sieges) {
+      const t = g.tiles[sg.tile];
+      if (t.owner !== this.id || f.gold < merc) continue;
+      const att = sg.men * g.power(sg.owner), def = t.troops * g.power(this.id) * g.defenseFactor(t, sg.owner);
+      if (att > def * 0.8 && (t.capital || g.provinceIncome(t) > 3)) { g.hireMercs(t.id, this.id); return; }
+    }
+    const reserve = f.persona === 'warlord' ? merc * 2 : f.persona === 'guardian' ? merc : 0;
+    let best = null;
+    for (const b of g.bases) {
+      if (b.owner !== this.id || !g.isTown(b)) continue;
+      const cost = g.marketCost(b);
+      if (cost === Infinity || f.gold < cost + reserve) continue;
+      const score = g.provinceIncome(b) / cost - (g.isFrontier(b) ? 0.01 : 0);
+      if (!best || score > best.score) best = { b, score };
+    }
+    if (best) { g.buildMarket(best.b.id, this.id); return; }
+    // Leiesoldater til angrep bare på Vanskelig: ellers blir krigerske naboer for brå for nye spillere
+    if (f.persona === 'warlord' && g.diff.aiIncome >= 1 && this.campaign && f.gold >= merc * 3) g.hireMercs(this.campaign.stage, this.id);
+  }
+
   attack(f) {
     const g = this.game;
     const own = g.bases.filter(t => t.owner === this.id && t.troops >= CONFIG.aiMinArmy);
@@ -58,7 +89,7 @@ export class AI {
         const t = g.tiles[id];
         if (t.owner === this.id || enRoute.has(id)) continue;
         if (t.capital && g.time < g.diff.grace) continue;
-        if (t.owner === 0 && g.time < g.diff.playerGrace) continue;
+        if (t.owner === 0 && (g.time < g.diff.playerGrace || f.treaty)) continue;
         let legs = 0, sea = false, c = id;
         while (c !== src.id) { const p = prev.get(c); if (p.sea) sea = true; legs++; c = p.id; }
         if (legs > this.p.reach) continue;
@@ -117,7 +148,7 @@ export class AI {
         const t = g.tiles[e.to];
         if (t.owner === this.id || t.owner < 0) continue;
         if (t.capital && g.time < g.diff.grace) continue;
-        if (t.owner === 0 && g.time < g.diff.playerGrace) continue;
+        if (t.owner === 0 && (g.time < g.diff.playerGrace || f.treaty)) continue;
         const def = t.troops * g.power(t.owner) * g.defenseFactor(t, this.id) / g.power(this.id);
         const value = (t.capital ? 6 : 1) * (g.provinceIncome(t) + 2);
         const score = value / (def + 10);

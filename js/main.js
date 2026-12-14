@@ -1,5 +1,5 @@
 // Oppstart, input og brukergrensesnitt.
-import { TIERS, DIFFICULTY, CONFIG, TERRAIN, BASES, PERSONAS } from './config.js';
+import { TIERS, DIFFICULTY, CONFIG, TERRAIN, BASES, PERSONAS, TRADE } from './config.js';
 import { Game } from './game.js';
 import { AI } from './ai.js';
 import { Renderer } from './render.js';
@@ -368,6 +368,7 @@ function computeTargets() {
   for (const id of ui.reach) {
     const t = game.tiles[id];
     if (t.owner === 0 || t === ui.selected) continue;
+    if (t.owner > 0 && game.factions[t.owner].treaty) { out.push({ t, partner: true }); continue; }
     const pv = preview(ui.selected, t);
     if (pv) out.push({ t, win: pv.win, need: pv.need, left: pv.left });
   }
@@ -407,7 +408,15 @@ function preview(from, to) {
   return { text: `✗ Trenger ${need}`, win: false, need };
 }
 
+// Baser hos en handelspartner angripes ikke ved et uhell: avtalen må brytes først
+function partnerBlock(to) {
+  const f = to.owner > 0 ? game.factions[to.owner] : null;
+  if (!f || !f.treaty) return false;
+  toast(`🤝 Du har handelsavtale med ${f.name}. Trykk på basen og velg «Bryt avtale» først.`, 'info');
+  return true;
+}
 function trySend(from, to) {
+  if (partnerBlock(to)) { select(null); return; }
   const r = game.sendArmy(from.id, to.id, 0, share);
   if (!r.ok) toast(r.reason, 'bad');
   else {
@@ -431,6 +440,7 @@ function showInfo() {
     $('info-title').innerHTML = `<span class="dot" style="background:${game.player.color}"></span>⚔️ Hær på marsj`;
     $('info-sub').textContent = `${a.men} menn · ${d.owner === 0 ? 'flytter til' : 'angriper'} ${d.base.name}`;
     $('info-stats').classList.add('hidden'); $('info-actions').classList.add('hidden'); $('btn-all').classList.add('hidden');
+    $('info-econ').classList.add('hidden'); $('btn-treaty').classList.add('hidden');
     $('btn-recall').disabled = back.owner !== 0;
     return;
   }
@@ -448,6 +458,21 @@ function showInfo() {
   // Egen base: knapper for å sende, samle og hente. Fiendtlig base: tall og samlet angrep.
   $('info-stats').classList.toggle('hidden', own);
   $('info-actions').classList.toggle('hidden', !own);
+  $('info-econ').classList.toggle('hidden', !own);
+  // Fremmed rike: handelsavtale (eller bryt den)
+  const tr = $('btn-treaty');
+  const canTreaty = f && f.ai && f.alive;
+  tr.classList.toggle('hidden', !canTreaty);
+  if (canTreaty) {
+    if (f.treaty) {
+      tr.textContent = treatyConfirm === f.id ? '💔 Sikker?' : '💔 Bryt avtale';
+      tr.classList.add('on'); tr.classList.toggle('confirm', treatyConfirm === f.id);
+      $('info-sub').textContent = `${B.icon} ${kind} · 🤝 Handelspartner: ${f.name}`;
+    } else {
+      tr.textContent = '🤝 Handel'; tr.classList.remove('on', 'confirm');
+    }
+  }
+  const p = game.player;
   const helpers = nearbyHelpers(b), men = helpers.reduce((s, h) => s + h.men, 0);
   const all = $('btn-all');
   all.classList.toggle('hidden', own || !helpers.length);
@@ -468,8 +493,47 @@ function showInfo() {
     rally.classList.toggle('on', isRally);
     $('btn-share').textContent = share === 1 ? '👥 Alle' : '👥 ½';
     $('btn-move').disabled = !ui.selected || ui.selected !== b;
+    // Gull: marked i byer, leiesoldater overalt
+    const mk = $('btn-market');
+    mk.classList.toggle('hidden', !game.isTown(b));
+    if (game.isTown(b)) {
+      const cost = game.marketCost(b);
+      mk.innerHTML = cost === Infinity ? '⚖️ Marked<small>fullt ★★</small>' : `⚖️ ${b.market ? 'Marked 2' : 'Marked'}<small>${cost} 🪙</small>`;
+      mk.classList.toggle('max', cost === Infinity); mk.classList.toggle('poor', cost !== Infinity && p.gold < cost);
+    }
+    const mc = game.mercCost(0), merc = $('btn-merc');
+    merc.innerHTML = `⚔️ +${TRADE.mercMen}<small>${mc} 🪙</small>`;
+    merc.classList.toggle('poor', p.gold < mc);
   }
 }
+let treatyConfirm = -1;
+$('btn-treaty').addEventListener('click', () => {
+  const b = ui.inspect; if (!game || !b || b.owner <= 0) return;
+  const f = game.factions[b.owner];
+  if (f.treaty) {
+    // To trykk for å bryte, så det ikke skjer ved et uhell
+    if (treatyConfirm !== f.id) { treatyConfirm = f.id; play('tap'); showInfo(); setTimeout(() => { treatyConfirm = -1; if (game) showInfo(); }, 3000); return; }
+    treatyConfirm = -1; game.breakTreaty(f.id); play('lost'); toast(`💔 Du brøt avtalen med ${f.name}. Nå kan du angripe dem.`, 'info');
+  } else {
+    const r = game.proposeTreaty(f.id);
+    if (!r.ok) { toast(r.reason, 'bad'); play('tap'); }
+  }
+  showInfo();
+});
+$('btn-market').addEventListener('click', () => {
+  const b = ui.inspect; if (!game || !b) return;
+  const r = game.buildMarket(b.id, 0);
+  if (!r.ok) { toast(r.reason, 'bad'); return; }
+  play('tech'); renderer.floatText(b, `⚖️ Marked ${r.level}!`, '#fde68a');
+  showInfo();
+});
+$('btn-merc').addEventListener('click', () => {
+  const b = ui.inspect; if (!game || !b) return;
+  const r = game.hireMercs(b.id, 0);
+  if (!r.ok) { toast(r.reason, 'bad'); return; }
+  play('rally'); renderer.floatText(b, `+${r.men} ⚔️`, '#fde68a');
+  showInfo();
+});
 // Dine baser som har vei rett til målet (én etappe), og hvor mange hver kan sende
 function nearbyHelpers(target) {
   const canSea = game.player.tier >= CONFIG.seaTier;
@@ -485,7 +549,7 @@ function nearbyHelpers(target) {
 }
 $('btn-all').addEventListener('click', () => {
   const b = ui.inspect;
-  if (!game || !b) return;
+  if (!game || !b || partnerBlock(b)) return;
   let n = 0;
   for (const h of nearbyHelpers(b)) if (game.sendArmy(h.src.id, b.id, 0, 1).ok) n++;
   if (n) { play('send'); toast(`⚔️ ${n} ${n === 1 ? 'hær marsjerer' : 'hærer marsjerer'} mot ${b.base.name}.`, 'info'); advanceHint(0); }
@@ -711,6 +775,19 @@ function drainEvents() {
         break;
       case 'attacked':
         break;   // rød rute og ⚠ på kartet viser dette
+      case 'treaty':
+        play('tech'); show = true;
+        break;
+      case 'betrayed':
+        play('lost'); shake(6); show = true;
+        break;
+      case 'plunder':
+        if (ev.faction === 0) { if (t) renderer.floatText(t, '🐫 +🪙', '#fde68a'); }
+        else show = !throttled('plunder', 20);
+        break;
+      case 'loot':
+        if (t) renderer.floatText(t, ev.text.match(/\d+ 🪙/)?.[0] ? `+${ev.text.match(/(\d+) 🪙/)[1]} 🪙` : '🪙', '#fde68a');
+        break;
       case 'clash':
         play('clash');
         break;
@@ -794,7 +871,19 @@ function updateHud() {
   $('stat-land').querySelector('b').textContent = Math.round(p.tiles / game.map.landCount * 100) + '%';
   $('stat-troops').querySelector('b').textContent = `${Math.floor(p.troopTotal)}/${Math.round(p.supply)}`;
   $('stat-troops').classList.toggle('full', p.troopTotal >= p.supply - 1);
-  $('stat-income').querySelector('b').textContent = p.income.toFixed(1);
+  const gEl = $('stat-gold').querySelector('b'), gTxt = String(Math.floor(p.gold));
+  if (gEl.textContent !== gTxt) {
+    if (+gTxt > +gEl.textContent) { $('stat-gold').classList.remove('pop'); void $('stat-gold').offsetWidth; $('stat-gold').classList.add('pop'); }
+    gEl.textContent = gTxt;
+  }
+  $('gold-rate').textContent = `+${p.goldRate.toFixed(1)}/s`;
+  // Første handelsrute: forklar én gang hva karavanene er
+  if (p.goldRate > TRADE.tax + 0.01 && !localStorage.getItem('empire.tradeTip')) {
+    localStorage.setItem('empire.tradeTip', '1');
+    toast('🐫 Din første handelsrute! Byer med vei mellom seg sender karavaner og gir gull 🪙. Trykk på en by for ⚖️ marked eller ⚔️ leiesoldater.', 'good');
+  }
+  // Økonomien under glidebryteren: inntekt etter lønn til hæren
+  $('econ-line').innerHTML = `💰 Inntekt <b>${p.income.toFixed(1)}</b>/s · <span class="upk">lønn til hæren −${p.upkeep.toFixed(1)}</span>`;
   const T = TIERS[p.tier];
   $('tech-icon').textContent = T.icon; $('tech-name').textContent = T.name;
   $('tech-pips').innerHTML = TIERS.map((x, i) => `<i class="${i <= p.tier ? 'on' : ''}" title="${x.name}"></i>`).join('');
@@ -835,7 +924,7 @@ function updateHud() {
   for (const f of game.factions) {
     const el = $('rv-' + f.id);
     el.classList.toggle('dead', !f.alive);
-    el.querySelector('.rv-t').textContent = `${f.id === 0 ? 'Du ' : ''}${TIERS[f.tier].icon} ${f.bases}`;
+    el.querySelector('.rv-t').textContent = `${f.id === 0 ? 'Du ' : ''}${TIERS[f.tier].icon} ${f.bases}${f.treaty ? ' 🤝' : ''}`;
   }
 }
 

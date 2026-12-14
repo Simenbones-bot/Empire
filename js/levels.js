@@ -17,7 +17,7 @@ export const LEVELS = [
     goal: 'To riker. La dem gjerne slåss mens du vokser.' },
   { id: 'eidet', name: 'Landbroen', icon: '🌉', enemies: ['scholar', 'guardian'], diff: 'easy', tiles: 180, par: 240, seed: 5065, shape: 'isthmus',
     goal: 'To fiender deler nordlandet. Et smalt eid er eneste vei over land. Den som holder eidet, styrer krigen.' },
-  { id: 'ravnen', name: 'Ravnen våkner', icon: '🗡️', enemies: ['warlord'], diff: 'normal', tiles: 150, par: 170, seed: 2208,
+  { id: 'ravnen', name: 'Ravnen våkner', icon: '🗡️', enemies: ['warlord'], diff: 'normal', tiles: 150, par: 170, seed: 2208, ai: { aiIncome: 0.65, playerGrace: 180, margin: 1.3 },
     goal: 'Ravnriket angriper tidlig. Hold hovedstaden og slå tilbake.' },
   { id: 'sundet', name: 'Over sundet', icon: '⛵', enemies: ['guardian'], diff: 'normal', tiles: 180, par: 540, seed: 6052, shape: 'strait', aiTier: 1,
     goal: 'Fienden sitter trygt på øya over sundet. Bygg opp fastlandet, forsk fram ⛵ Jern og skip og angrip med en stor hær: over halvparten går tapt på overfarten.' },

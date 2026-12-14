@@ -3,7 +3,7 @@
 // Kartet er delt i provinser. Hver provins har én base (by eller borg) i midten, og den som
 // eier basen, eier hele provinsen. Soldater står bare i baser eller marsjerer langs veiene
 // mellom dem, så spilleren styrer et titall knutepunkt i stedet for hver eneste rute.
-import { CONFIG, TIERS, TERRAIN, BASES, DIFFICULTY, FACTIONS, PERSONAS } from './config.js';
+import { TRADE, CONFIG, TIERS, TERRAIN, BASES, DIFFICULTY, FACTIONS, PERSONAS } from './config.js';
 import { generateMap } from './map.js';
 
 export class Game {
@@ -35,7 +35,10 @@ export class Game {
       military: i === 0 ? 0.5 : PERSONAS[f.persona].military + (Math.random() - 0.5) * 0.08, // andel til militær
       tier: i === 0 ? playerTier : aiTier, research: 0, income: 0, tiles: 0, bases: 0, troopTotal: 0,
       kills: 0, losses: 0, peakTiles: 1, rally: -1, rallyTimer: 0,
+      gold: 0, goldRate: 0, treaty: false, treatyAt: 0, treatyCd: 0, grudge: 0,
     }));
+    this.routes = []; this.tradeTimer = 0;
+    for (const b of this.bases) b.market = 0;
     if (playerTroops) this.capitalOf(this.factions[0]).troops = playerTroops;
     this.recount();
   }
@@ -45,10 +48,11 @@ export class Game {
   // ---------- Lagring ----------
   // Kartet lages på nytt fra frøet; bare det som endrer seg underveis lagres.
   save() {
-    const F = ['military', 'baseMilitary', 'tier', 'research', 'alive', 'kills', 'losses', 'peakTiles', 'rally', 'rallyTimer', 'fellAt'];
+    const F = ['military', 'baseMilitary', 'tier', 'research', 'alive', 'kills', 'losses', 'peakTiles', 'rally', 'rallyTimer', 'fellAt',
+      'gold', 'treaty', 'treatyAt', 'treatyCd', 'grudge'];
     return {
       v: 1, setup: this.setup, time: this.time,
-      bases: this.bases.map(b => [b.owner, Math.round(b.troops * 10) / 10, b.capital ? 1 : 0]),
+      bases: this.bases.map(b => [b.owner, Math.round(b.troops * 10) / 10, b.capital ? 1 : 0, b.market || 0]),
       factions: this.factions.map(f => Object.fromEntries(F.map(k => [k, f[k]]))),
       armies: this.armies.map(a => ({ owner: a.owner, men: a.men, route: a.route, leg: a.leg, seg: a.seg, t: a.t, wasAtSea: !!a.wasAtSea })),
       sieges: this.sieges.map(sg => ({ ...sg })),
@@ -60,9 +64,9 @@ export class Game {
     const g = new Game(s.setup);
     g.time = s.time;
     g.bases.forEach((b, i) => {
-      const [owner, troops, cap] = s.bases[i];
+      const [owner, troops, cap, market] = s.bases[i];
       for (const t of g.provinceTiles(b)) t.owner = owner;
-      b.troops = troops; b.capital = !!cap;
+      b.troops = troops; b.capital = !!cap; b.market = market || 0;
     });
     s.factions.forEach((d, i) => Object.assign(g.factions[i], d));
     g.armies = s.armies.map(d => {
@@ -72,7 +76,7 @@ export class Game {
       return a;
     });
     g.sieges = s.sieges;
-    g.recount();
+    g.recount(); g.updateTrade(0);
     return g;
   }
 
@@ -89,7 +93,7 @@ export class Game {
   provinceIncome(base) {
     let inc = BASES[base.base.type].income + (base.capital ? CONFIG.capitalIncome : 0);
     for (const id of this.map.provTiles.get(base.id)) inc += TERRAIN[this.tiles[id].terrain].income;
-    return inc;
+    return inc * (1 + TRADE.marketIncome * (base.market || 0));
   }
 
   // ---------- Økonomi ----------
@@ -107,7 +111,11 @@ export class Game {
     for (const a of this.armies) this.factions[a.owner].troopTotal += a.men;
     for (const sg of this.sieges) this.factions[sg.owner].troopTotal += sg.men;
     for (const f of this.factions) {
-      if (f.ai) f.income *= this.diff.aiIncome;
+      const mult = f.ai ? this.diff.aiIncome : 1;
+      // Hæren må lønnes: hver soldat trekker fra inntekten, så en stor hær går ut over forskning og rekruttering
+      f.gross = f.income * mult;
+      f.upkeep = f.troopTotal * CONFIG.upkeep * mult;
+      f.income = Math.max(f.gross * CONFIG.upkeepFloor, f.gross - f.upkeep);
       f.peakTiles = Math.max(f.peakTiles, f.tiles);
     }
   }
@@ -118,6 +126,138 @@ export class Game {
   }
 
   capitalOf(f) { return this.bases.find(t => t.capital && t.owner === f.id); }
+
+  // ---------- Handel og gull ----------
+  // Byer (og hovedsteder) som er naboer langs en vei, handler med hverandre. Karavanene gir gull
+  // til begge ender. Mellom to riker går handelen bare når de har en handelsavtale.
+  marketLevel(b) { return (b.market || 0) + (b.capital ? TRADE.capitalMarket : 0); }
+  isTown(b) { return b.base.type === 'town' || b.capital; }
+  partners(a, b) {
+    const x = Math.min(a, b), y = Math.max(a, b);
+    return x === 0 && y > 0 && this.factions[y].treaty;
+  }
+  updateTrade(dt) {
+    this.tradeTimer -= dt;
+    if (this.tradeTimer <= 0) {
+      this.tradeTimer = 0.5;
+      const besieged = new Set(this.sieges.map(sg => sg.tile));
+      const old = new Map(this.routes.map(r => [r.key, r]));
+      this.routes = [];
+      for (const a of this.bases) {
+        if (a.owner < 0 || !this.isTown(a)) continue;
+        for (const e of this.map.adj.get(a.id)) {
+          const b = this.tiles[e.to];
+          if (e.sea || b.id < a.id || b.owner < 0 || !this.isTown(b)) continue;
+          const foreign = a.owner !== b.owner;
+          if (foreign && !this.partners(a.owner, b.owner)) continue;
+          const key = a.id + '-' + b.id;
+          const value = TRADE.value * (1 + TRADE.marketTrade * (this.marketLevel(a) + this.marketLevel(b))) * (foreign ? TRADE.foreign : 1);
+          // Ruta stenges når en av byene er beleiret, eller en fiendtlig hær er på veien
+          let blocked = besieged.has(a.id) || besieged.has(b.id);
+          for (const ar of this.armies) {
+            if (ar.owner === a.owner || ar.owner === b.owner) continue;
+            const u = ar.route[ar.leg], v = ar.route[ar.leg + 1];
+            if ((u === a.id && v === b.id) || (u === b.id && v === a.id)) {
+              blocked = true;
+              // Hæren plyndrer en karavane (én gang per rute)
+              ar.plundered = ar.plundered || [];
+              if (!ar.plundered.includes(key)) {
+                ar.plundered.push(key);
+                const load = value * TRADE.plunderLoad;
+                this.factions[ar.owner].gold += load;
+                if (a.owner === 0 || b.owner === 0) this.emit(`🐫 ${this.factions[ar.owner].name} plyndret en karavane ved ${(a.owner === 0 ? a : b).base.name}.`, 'bad', ar.owner, 'plunder', a.owner === 0 ? a.id : b.id);
+                else if (ar.owner === 0) this.emit(`🐫 Du plyndret en karavane: +${Math.round(load)} 🪙`, 'good', 0, 'plunder', a.id);
+              }
+            }
+          }
+          const prev = old.get(key);
+          this.routes.push({ key, a: a.id, b: b.id, owners: [a.owner, b.owner], foreign, value, blocked, phase: prev ? prev.phase : Math.random() * 2,
+            len: this.edge(a.id, b.id).tiles.length - 1 });
+        }
+      }
+      for (const f of this.factions) f.goldRate = f.alive ? TRADE.tax : 0;
+      for (const r of this.routes) {
+        if (r.blocked) continue;
+        const [x, y] = r.owners;
+        this.factions[x].goldRate += r.value;
+        if (y !== x) this.factions[y].goldRate += r.value;
+      }
+      for (const f of this.factions) if (f.ai) f.goldRate *= this.diff.aiIncome;
+    }
+    for (const f of this.factions) {
+      if (!f.alive) continue;
+      f.gold += f.goldRate * dt;
+      f.treatyCd = Math.max(0, f.treatyCd - dt);
+      f.grudge = Math.max(0, f.grudge - dt);
+    }
+    // Karavanene går fram og tilbake; når en kommer fram, vises gullet den hadde med
+    for (const r of this.routes) {
+      if (r.blocked) continue;
+      const before = r.phase;
+      r.phase = (r.phase + dt * TRADE.caravanSpeed / Math.max(1, r.len)) % 2;
+      if ((before < 1 && r.phase >= 1) || r.phase < before) {
+        const at = r.phase >= 1 ? r.b : r.a;
+        if (r.owners.includes(0)) this.fx.push({ kind: 'coin', tile: at, amount: Math.round(r.value * r.len / TRADE.caravanSpeed), time: this.time });
+      }
+    }
+  }
+
+  marketCost(b) { return b.market >= TRADE.marketCost.length ? Infinity : TRADE.marketCost[b.market || 0]; }
+  buildMarket(baseId, owner) {
+    const b = this.tiles[baseId], f = this.factions[owner];
+    if (b.owner !== owner) return { ok: false, reason: 'Ikke din by' };
+    if (!this.isTown(b)) return { ok: false, reason: 'Marked kan bare bygges i byer' };
+    const cost = this.marketCost(b);
+    if (cost === Infinity) return { ok: false, reason: 'Markedet er alt fullt utbygd' };
+    if (f.gold < cost) return { ok: false, reason: `Trenger ${cost} 🪙` };
+    f.gold -= cost; b.market = (b.market || 0) + 1;
+    this.tradeTimer = 0;
+    return { ok: true, level: b.market };
+  }
+  mercCost(owner) { return Math.round(TRADE.mercCost * (1 + TRADE.mercPerTier * this.factions[owner].tier)); }
+  hireMercs(baseId, owner) {
+    const b = this.tiles[baseId], f = this.factions[owner];
+    if (b.owner !== owner) return { ok: false, reason: 'Ikke din base' };
+    const cost = this.mercCost(owner);
+    if (f.gold < cost) return { ok: false, reason: `Trenger ${cost} 🪙` };
+    f.gold -= cost; b.troops += TRADE.mercMen;
+    b.flash = { color: '#f3c969', until: this.time + 0.5 };
+    return { ok: true, men: TRADE.mercMen };
+  }
+  // Rå styrke: soldater × teknologi
+  strength(f) { return f.troopTotal * TIERS[f.tier].power; }
+  // Grenser riket til deg med byer langs en vei? (ellers blir det ingen handel)
+  tradeBorder(fid) {
+    for (const a of this.bases) {
+      if (a.owner !== 0 || !this.isTown(a)) continue;
+      for (const e of this.map.adj.get(a.id)) { const b = this.tiles[e.to]; if (!e.sea && b.owner === fid && this.isTown(b)) return true; }
+    }
+    return false;
+  }
+  // Spilleren foreslår en handelsavtale. Svaret avhenger av personligheten og styrkeforholdet.
+  proposeTreaty(fid) {
+    const f = this.factions[fid];
+    if (!f || !f.ai || !f.alive) return { ok: false, reason: 'Ingen å handle med' };
+    if (f.treaty) return { ok: false, reason: 'Dere har alt en avtale' };
+    if (f.grudge > 0) return { ok: false, reason: `${f.name} stoler ikke på deg ennå (${Math.ceil(f.grudge)} s).` };
+    if (f.treatyCd > 0) return { ok: false, reason: `${f.name} svarer ikke ennå. Prøv igjen om ${Math.ceil(f.treatyCd)} s.` };
+    if (!this.tradeBorder(fid)) return { ok: false, reason: `Du trenger en by som grenser til en by hos ${f.name}.` };
+    f.treatyCd = TRADE.treatyCooldown;
+    const attacking = this.armies.some(a => a.owner === fid && this.tiles[this.dest(a)].owner === 0) || this.sieges.some(sg => sg.owner === fid && this.tiles[sg.tile].owner === 0);
+    if (attacking) return { ok: false, reason: `${f.name} avslår: de er midt i et angrep på deg.` };
+    const ratio = this.strength(f) / Math.max(1, this.strength(this.player));
+    if (ratio > (TRADE.accept[f.persona] ?? 1.5)) return { ok: false, reason: `${f.name} avslår: de føler seg sterkere enn deg.` };
+    f.treaty = true; f.treatyAt = this.time; this.tradeTimer = 0;
+    this.emit(`🤝 Handelsavtale med ${f.name}! Byene ved grensen handler nå, og de angriper deg ikke.`, 'good', 0, 'treaty');
+    return { ok: true };
+  }
+  breakTreaty(fid, byAi = false) {
+    const f = this.factions[fid];
+    if (!f.treaty) return;
+    f.treaty = false; this.tradeTimer = 0;
+    if (byAi) { f.treatyCd = TRADE.treatyCooldown * 2; this.emit(`💔 ${f.name} brøt handelsavtalen!`, 'bad', fid, 'betrayed'); }
+    else { f.grudge = TRADE.grudge; this.emit(`💔 Du brøt handelsavtalen med ${f.name}.`, 'info', 0); }
+  }
 
   // ---------- Teknologi ----------
   maxTier() { return Math.max(...this.factions.filter(f => f.alive).map(f => f.tier)); }
@@ -186,6 +326,7 @@ export class Game {
       }
     }
 
+    this.updateTrade(dt);
     this.moveArmies(dt);
     this.fieldBattles();
     this.updateSieges(dt);
@@ -457,6 +598,13 @@ export class Game {
     for (const t of this.provinceTiles(tile)) t.owner = owner;
     tile.troops = Math.max(1, men);
     tile.flash = { color: attacker.color, until: this.time + 0.6 };
+    this.tradeTimer = 0;
+    // Den som tar en by, plyndrer en del av eierens gull
+    if (defender && this.isTown(tile) && defender.gold >= 4) {
+      const loot = Math.floor(defender.gold * TRADE.plunderShare);
+      defender.gold -= loot; attacker.gold += loot;
+      if (owner === 0 && loot >= 5) this.emit(`💰 Du plyndret ${loot} 🪙 i ${tile.base.name}.`, 'good', 0, 'loot', tile.id);
+    }
     if (tile.capital && defender) {
       // Hovedstaden er rikets hjerte: faller den, faller riket.
       tile.capital = false;

@@ -23,7 +23,7 @@
   <header id="hud-top" class="hud">
     <div class="stat" id="stat-land" title="Andel av landet">🗺️ <b>0%</b></div>
     <div class="stat" id="stat-troops" title="Soldater / forsyning">⚔️ <b>0</b></div>
-    <div class="stat" id="stat-income" title="Inntekt per sekund">💰 <b>0</b></div>
+    <div class="stat gold" id="stat-gold" title="Gull fra handel (per sekund under)">🪙 <b>0</b><small id="gold-rate"></small></div>
     <button id="btn-speed" class="icon-btn speed" aria-label="Spillfart">1×</button>
     <button id="btn-pause" class="icon-btn" aria-label="Pause og meny">⏸</button>
   </header>
@@ -61,6 +61,11 @@
           </div>
           <button id="btn-all" class="pill hidden">⚔️ Alle naboer</button>
           <button id="btn-recall" class="pill hidden" title="Hæren snur og går tilbake">↩ Snu</button>
+          <button id="btn-treaty" class="pill hidden" title="Handelsavtale: byene ved grensen handler, og de angriper deg ikke">🤝 Handel</button>
+          <div class="econ-btns hidden" id="info-econ">
+            <button id="btn-market" class="pill gold" title="Marked: mer inntekt i provinsen og mer handel">⚖️ Marked</button>
+            <button id="btn-merc" class="pill gold" title="Leiesoldater: 10 soldater med en gang">⚔️ Leie</button>
+          </div>
         </div>
         <div class="info-stats" id="info-stats">
           <div title="Forsvarsfaktor: hvor mye sterkere hver forsvarer er">🛡️ <b id="info-def"></b> <small>forsvar</small></div>
@@ -73,6 +78,7 @@
           <button id="btn-rally" class="pill" title="Nye soldater marsjerer hit av seg selv">⚑ Samle</button>
           <button id="btn-share" class="pill" title="Hvor mange som sendes">Alle</button>
         </div>
+
       </div>
       <div id="budget">
         <div class="slider-row">
@@ -80,7 +86,7 @@
           <input id="slider" type="range" min="0" max="100" value="50" aria-label="Fordeling mellom militær og teknologi">
           <span class="lbl tec"><b id="tec-pct">50%</b> 🔬</span>
         </div>
-        <div class="slider-caption">Militær ← dra → Teknologi</div>
+        <div class="slider-caption" id="econ-line">Militær ← dra → Teknologi</div>
       </div>
     </div>
   </footer>
@@ -129,6 +135,9 @@
         <ul class="howto">
           <li>🎯 <b>Mål:</b> ta fiendenes hovedsteder ★. Tar du en hovedstad, underkaster hele riket seg deg. Faller din, har du tapt.</li>
           <li>👆 Trykk i en av <b class="blue">dine</b> provinser, så på målet. Alle mål får et merke: <b class="ok">✓</b> = du vinner, <b class="no">✗ 30</b> = du trenger 30 soldater. For å flytte soldater mellom egne baser: trykk på basen, så <b>⇄ Flytt</b> og så på basen de skal til. Du kan også dra, eller bruke «Hent». Sendte du feil? Trykk på hæren og velg <b>↩ Snu</b>.</li>
+          <li>🐫 <b>Handel:</b> byer som er koblet med vei, sender karavaner til hverandre og gir gull 🪙. Bruk gullet på <b>⚖️ marked</b> (mer inntekt og handel) eller <b>⚔️ leiesoldater</b> når en base er i fare. Fiendtlige hærer på veien plyndrer karavanene.</li>
+          <li>🤝 Trykk på en nabo og velg <b>Handel</b> for en handelsavtale: byene ved grensen handler, og de angriper deg ikke. Men avtaler kan brytes, også av dem.</li>
+          <li>💰 Soldater må lønnes. En stor hær spiser av inntekten, så du får mindre til forskning og nye soldater.</li>
           <li>🏰 Landet er delt i provinser. Ta <b>basen</b> i midten, så får du hele provinsen og inntekten.</li>
           <li>⚑ Nye soldater mønstres i hovedstaden ★. Sett et samlingspunkt ved fronten, så marsjerer de dit selv.</li>
           <li>⚖️ Glidebryteren velger <b>militær</b> (flere soldater) eller <b>teknologi</b> (sterkere soldater). Flere baser gir plass til en større hær.</li>
