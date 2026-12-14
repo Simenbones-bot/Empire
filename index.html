@@ -36,12 +36,17 @@
     <div class="tech-sub"><div id="tech-pips"></div><div class="bar"><div id="tech-bar"></div></div></div>
   </div>
 
+  <div id="compare" class="hidden" aria-live="off">
+    <div class="cmp-head"><span>Riker</span><span>🗺️ Land</span><span>⚔️ Hær</span><span>💪 Styrke</span><span>💰</span></div>
+    <div id="cmp-rows"></div>
+    <div class="cmp-foot">Styrke = soldater × teknologi. Trykk 📊 for å lukke.</div>
+  </div>
   <div id="toasts"></div>
   <div id="banner" class="banner"></div>
   <div id="hint" class="hidden"></div>
 
   <footer id="hud-bottom" class="hud">
-    <div id="rivals"></div>
+    <button id="rivals" aria-label="Sammenlign riker"></button>
     <div class="slider-row">
       <span class="lbl mil">⚔️ <b id="mil-pct">50%</b></span>
       <input id="slider" type="range" min="0" max="100" value="50" aria-label="Fordeling mellom militær og teknologi">

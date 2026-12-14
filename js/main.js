@@ -59,6 +59,7 @@ function startGame() {
   hintStep = localStorage.getItem('empire.tutorialDone') ? 99 : 0;
   showHint();
   buildRivals();
+  setCompare(compareOpen);
   updateHud();
   layout();
 }
@@ -72,6 +73,7 @@ function layout() {
   const bottom = window.innerHeight - $('hud-bottom').getBoundingClientRect().top;
   renderer.layout(game, window.innerWidth, window.innerHeight, top, bottom);
   document.documentElement.style.setProperty('--hud-bottom', (bottom + 4) + 'px');
+  document.documentElement.style.setProperty('--hud-top', top + 'px');
 }
 window.addEventListener('resize', layout);
 
@@ -253,7 +255,58 @@ function drainEvents() {
 // ---------- HUD ----------
 function buildRivals() {
   $('rivals').innerHTML = game.factions.map(f =>
-    `<div class="rival" id="rv-${f.id}" title="${f.name}"><span class="dot" style="background:${f.color}"></span><span class="rv-t"></span></div>`).join('');
+    `<div class="rival" id="rv-${f.id}" title="${f.name}"><span class="dot" style="background:${f.color}"></span><span class="rv-t"></span></div>`).join('') +
+    '<span class="rv-more">📊</span>';
+  $('cmp-rows').innerHTML = game.factions.map(f => `
+    <div class="cmp-row${f.id === 0 ? ' me' : ''}" id="cmp-${f.id}" style="--c:${f.color}">
+      <div class="cmp-name"><span class="dot" style="background:${f.color}"></span><span class="cmp-n">${f.id === 0 ? 'Du' : f.name}</span><span class="cmp-tier"></span></div>
+      <div class="cmp-cell" data-k="land"><b></b><i><s></s></i></div>
+      <div class="cmp-cell" data-k="troops"><b></b><i><s></s></i></div>
+      <div class="cmp-cell" data-k="power"><b></b><i><s></s></i></div>
+      <div class="cmp-cell" data-k="income"><b></b></div>
+    </div>`).join('');
+}
+
+// Live sammenligning av alle riker
+let compareOpen = localStorage.getItem('empire.compare') === '1';
+function setCompare(open) {
+  compareOpen = open; localStorage.setItem('empire.compare', open ? '1' : '0');
+  $('compare').classList.toggle('hidden', !open);
+  $('rivals').classList.toggle('open', open);
+  if (game) updateCompare();
+}
+$('rivals').addEventListener('click', () => setCompare(!compareOpen));
+
+function updateCompare() {
+  if (!compareOpen) return;
+  const fs = game.factions;
+  const vals = fs.map(f => ({
+    land: f.tiles / game.map.landCount * 100,
+    troops: f.troopTotal,
+    power: f.troopTotal * TIERS[f.tier].power,
+    income: f.income,
+  }));
+  const max = k => Math.max(1e-6, ...vals.map(v => v[k]));
+  const mx = { land: max('land'), troops: max('troops'), power: max('power') };
+  const leader = { land: 0, troops: 0, power: 0 };
+  for (const k in leader) leader[k] = vals.findIndex(v => v[k] === mx[k]);
+  // Sorter etter styrke, døde riker nederst
+  const order = fs.map(f => f.id).sort((a, b) => (fs[b].alive - fs[a].alive) || vals[b].power - vals[a].power);
+  order.forEach((id, i) => { $('cmp-' + id).style.order = i; });
+  for (const f of fs) {
+    const row = $('cmp-' + f.id), v = vals[f.id];
+    row.classList.toggle('dead', !f.alive);
+    row.querySelector('.cmp-tier').textContent = TIERS[f.tier].icon;
+    row.querySelector('.cmp-tier').title = TIERS[f.tier].name;
+    for (const cell of row.querySelectorAll('.cmp-cell')) {
+      const k = cell.dataset.k;
+      const txt = k === 'land' ? Math.round(v.land) + '%' : k === 'income' ? v.income.toFixed(1) : String(Math.round(v[k]));
+      cell.querySelector('b').textContent = txt;
+      const bar = cell.querySelector('s');
+      if (bar) bar.style.width = (v[k] / mx[k] * 100) + '%';
+      cell.classList.toggle('lead', leader[k] === f.id && f.alive && k !== 'income');
+    }
+  }
 }
 let hudTimer = 0;
 function updateHud() {
@@ -278,6 +331,7 @@ function updateHud() {
     $('tech-next').textContent = 'Høyeste nivå!'; $('tech-bar').style.width = '100%';
     $('tech-diff').classList.add('hidden');
   }
+  updateCompare();
   for (const f of game.factions) {
     const el = $('rv-' + f.id);
     el.classList.toggle('dead', !f.alive);
