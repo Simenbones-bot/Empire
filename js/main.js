@@ -4,7 +4,7 @@ import { Game } from './game.js';
 import { AI } from './ai.js';
 import { Renderer } from './render.js';
 import { play, isMuted, setMuted, unlock } from './sfx.js';
-import { LEVELS, levelSetup } from './levels.js';
+import { LEVELS, levelSetup, dailySetup, dailyInfo, dateKey } from './levels.js';
 
 const $ = id => document.getElementById(id);
 const canvas = $('map');
@@ -14,13 +14,15 @@ let game = null, ais = [], paused = false, speed = 1, share = 1;
 let demo = null, demoAis = [];   // levende kart bak menyen
 const demoUi = { selected: null, reach: null, drag: null, inspect: null };
 let difficulty = localStorage.getItem('empire.diff') || 'normal';
-const ui = { selected: null, reach: null, drag: null, inspect: null };
+const ui = { selected: null, reach: null, drag: null, inspect: null, army: null };
 let hintStep = 0;
 let menuTab = localStorage.getItem('empire.tab') || 'levels';
 
 // ---------- Statistikk ----------
 const stats = Object.assign({ played: 0, wins: 0, best: null, points: 0, streak: 0, bestStreak: 0, stars: {}, levels: {} },
   JSON.parse(localStorage.getItem('empire.stats') || '{}'));
+// Dagens slag: stjerner per dato og hvor mange dager på rad du har vunnet
+stats.daily = Object.assign({ stars: {}, last: null, streak: 0, best: 0 }, stats.daily || {});
 function saveStats() { localStorage.setItem('empire.stats', JSON.stringify(stats)); }
 
 // Rang: hver seier gir stjerner (raskere = flere), ganget med vanskelighetsgraden
@@ -75,15 +77,35 @@ function showStats() {
 }
 function setTab(tab) {
   menuTab = tab; localStorage.setItem('empire.tab', tab);
-  $('tab-levels').classList.toggle('on', tab === 'levels'); $('tab-free').classList.toggle('on', tab === 'free');
-  $('pane-levels').classList.toggle('hidden', tab !== 'levels'); $('pane-free').classList.toggle('hidden', tab !== 'free');
+  for (const t of ['levels', 'daily', 'free']) {
+    $('tab-' + t).classList.toggle('on', tab === t);
+    $('pane-' + t).classList.toggle('hidden', tab !== t);
+  }
   const L = LEVELS[selectedLevel];
+  const today = dailyInfo(dateKey()), dStars = stats.daily.stars[today.key] || 0;
+  $('tab-daily').classList.toggle('new', !dStars);
   if (tab === 'levels') {
     $('btn-level').innerHTML = `▶ Nivå ${selectedLevel + 1}<small>${L.icon} ${L.name}</small>`;
     $('level-goal').innerHTML = `<b>${L.name}</b> · ${DIFFICULTY[L.diff].label}<br>${L.goal}`;
+  } else if (tab === 'daily') {
+    $('btn-level').innerHTML = `▶ Dagens slag<small>${today.twist.icon} ${today.twist.name} · ${today.shapeName}</small>`;
+    const streak = dailyStreak();
+    $('daily-card').innerHTML = `<div class="daily-date">📅 ${fmtDate(today.key)}</div>
+      <div class="daily-twist"><span>${today.twist.icon}</span><div><b>${today.twist.name}</b><small>${today.twist.text} Kart: ${today.shapeName}.</small></div></div>
+      <div class="daily-row"><span>I dag ${starStr(dStars)}</span><span>${streak ? `🔥 ${streak} ${streak === 1 ? 'dag' : 'dager'} på rad` : 'Vinn i dag for å starte en rekke 🔥'}</span></div>
+      <small class="daily-foot">Nytt kart hver dag, likt for alle. Best rekke: ${stats.daily.best} ${stats.daily.best === 1 ? 'dag' : 'dager'}.</small>`;
   } else $('btn-level').innerHTML = `▶ Fri kamp<small>${DIFFICULTY[difficulty].label} · tilfeldig kart</small>`;
 }
+const MONTHS = ['januar', 'februar', 'mars', 'april', 'mai', 'juni', 'juli', 'august', 'september', 'oktober', 'november', 'desember'];
+function fmtDate(key) { const [y, m, d] = key.split('-').map(Number); return `${d}. ${MONTHS[m - 1]}`; }
+function prevDay(key) { const [y, m, d] = key.split('-').map(Number); return dateKey(new Date(y, m - 1, d - 1)); }
+// Rekken teller så lenge du vant i går eller i dag
+function dailyStreak() {
+  const today = dateKey(), last = stats.daily.last;
+  return last === today || last === prevDay(today) ? stats.daily.streak : 0;
+}
 $('tab-levels').addEventListener('click', () => setTab('levels'));
+$('tab-daily').addEventListener('click', () => setTab('daily'));
 $('tab-free').addEventListener('click', () => setTab('free'));
 const fmtTime = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 
@@ -107,7 +129,7 @@ function startDemo() {
 }
 
 // saved = et lagret parti, level = nivånummer (null = fri kamp)
-function startGame(saved = null, level = null) {
+function startGame(saved = null, level = null, daily = null) {
   demo = null; demoAis = [];
   document.body.classList.remove('in-menu');
   if (saved) {
@@ -115,6 +137,9 @@ function startGame(saved = null, level = null) {
     if (game.level == null) difficulty = game.difficulty;
   } else if (level != null) {
     game = new Game(levelSetup(level));
+    stats.played++; saveStats();
+  } else if (daily) {
+    game = new Game(dailySetup(daily));
     stats.played++; saveStats();
   } else {
     const { cols, rows } = gridSize();
@@ -124,7 +149,7 @@ function startGame(saved = null, level = null) {
     stats.played++; saveStats();
   }
   ais = game.factions.filter(f => f.ai).map(f => new AI(game, f.id));
-  ui.selected = null; ui.reach = null; ui.drag = null; ui.inspect = null;
+  ui.selected = null; ui.reach = null; ui.drag = null; ui.inspect = null; ui.army = null;
   showInfo();
   $('slider').value = Math.round((1 - game.player.military) * 100); updateSliderLabels();
   paused = false; $('pause').classList.add('hidden'); $('brief').classList.add('hidden'); document.body.classList.remove('paused');
@@ -136,7 +161,7 @@ function startGame(saved = null, level = null) {
   if (game.level === 0 && !saved && game.time === 0) hintStep = 0;   // første nivå viser alltid veiledningen
   showHint();
   // Nytt nivå: vis oppdraget på et eget kort før klokka starter
-  if (game.level != null && !saved) showBrief();
+  if ((game.level != null || game.setup.daily) && !saved) showBrief();
   buildRivals();
   setCompare(compareOpen);
   updateHud();
@@ -188,8 +213,22 @@ const HINTS = [
 const SHAPE_NAMES = { strait: '⛵ Øy over sundet', islands: '🏝️ Øygruppe', isthmus: '🌉 Landbro', ring: '🌊 Innhav', ridge: '🏔️ Fjellkjede' };
 const PERSONA_TXT = { warlord: '🗡️ krigersk', scholar: '📜 lærd', guardian: '🐢 forsiktig' };
 function showBrief() {
-  const L = LEVELS[game.level];
   paused = true;
+  if (game.setup.daily) {
+    const d = dailyInfo(game.setup.daily), t = d.twist;
+    $('brief-level').textContent = `Dagens slag · ${fmtDate(d.key)}`;
+    $('brief-icon').textContent = t.icon;
+    $('brief-name').textContent = t.name;
+    $('brief-goal').textContent = `${t.text} Ta fiendenes hovedsteder ★.`;
+    const tags = [SHAPE_NAMES[d.shape] || '🗺️ Kontinent', `${game.factions.length - 1} fiender`,
+      t.timeLimit ? `⚡ Tidsfrist ${fmtTime(t.timeLimit)}` : `★★★ under ${fmtTime(STAR_TIMES[1])}`];
+    const streak = dailyStreak();
+    if (streak && stats.daily.last !== d.key) tags.push(`🔥 Vinn for ${streak + 1} dager på rad`);
+    $('brief-tags').innerHTML = tags.map(x => `<span>${x}</span>`).join('');
+    $('brief').classList.remove('hidden');
+    return;
+  }
+  const L = LEVELS[game.level];
   $('brief-level').textContent = `Nivå ${game.level + 1} av ${LEVELS.length} · ${DIFFICULTY[L.diff].label}`;
   $('brief-icon').textContent = L.icon;
   $('brief-name').textContent = L.name;
@@ -209,6 +248,11 @@ $('btn-brief').addEventListener('click', () => { $('brief').classList.add('hidde
 function showHint() {
   const h = $('hint');
   if (!game || game.over) { h.classList.add('hidden'); return; }
+  if (ui.moveMode) {
+    const t = 'Trykk på basen soldatene skal til (blått merke). Trykk et annet sted for å avbryte.';
+    if (h.textContent !== t) h.textContent = t;
+    h.classList.remove('hidden'); return;
+  }
   if (hintStep >= HINTS.length) {
     h.classList.add('hidden'); return;
   }
@@ -267,7 +311,34 @@ function baseAt(x, y) {
   return game.baseOf(renderer.tileAt(game, x, y));
 }
 
+// Egen hær på marsj nær et trykk (hærene er små, så de får forrang foran provinsen under)
+function armyAt(x, y) {
+  let best = null, bd = (renderer.size * 0.75) ** 2;
+  for (const a of game.armies) {
+    if (a.owner !== 0) continue;
+    const p = game.tiles[a.path[a.seg]], q = game.tiles[a.path[a.seg + 1]];
+    if (!q) continue;
+    const ax = p.x + (q.x - p.x) * a.t, ay = p.y + (q.y - p.y) * a.t + renderer.size * 0.1;
+    const d = (ax - x) ** 2 + (ay - y) ** 2;
+    if (d < bd) { bd = d; best = a; }
+  }
+  return best;
+}
+function showArmy(a) {
+  ui.selected = null; ui.reach = null; ui.inspect = null; ui.targets = null; ui.army = a;
+  showInfo();
+}
+$('btn-recall').addEventListener('click', () => {
+  const a = ui.army; if (!game || !a) return;
+  const r = game.recallArmy(a, 0);
+  if (r.ok) { play('tap'); toast(`↩ Hæren snur og går tilbake til ${r.base.base.name}.`, 'good'); }
+  else toast(r.reason, 'bad');
+  ui.army = null; showInfo();
+});
+
 function select(base) {
+  ui.army = null;
+  if (ui.moveMode && base !== ui.selected) { ui.moveMode = false; $('btn-move').classList.remove('on'); $('btn-move').textContent = '⇄ Flytt'; }
   ui.selected = base;
   ui.reach = base ? computeReach(base) : null;
   ui.inspect = base;
@@ -276,7 +347,7 @@ function select(base) {
 }
 
 function inspect(base) {
-  ui.selected = null; ui.reach = null; ui.inspect = base; ui.targets = null;
+  ui.army = null; ui.selected = null; ui.reach = null; ui.inspect = base; ui.targets = null;
   showInfo();
 }
 
@@ -285,6 +356,15 @@ function computeTargets() {
   ui.targets = null;
   if (!ui.selected || !ui.reach) return;
   const out = [];
+  if (ui.moveMode) {
+    // Flytt: egne baser man kan nå får et blått merke med hvor mange som kommer
+    const men = sendable(ui.selected);
+    for (const id of ui.reach) {
+      const t = game.tiles[id];
+      if (t.owner === 0 && t !== ui.selected) out.push({ t, move: true, men });
+    }
+    ui.targets = out; return;
+  }
   for (const id of ui.reach) {
     const t = game.tiles[id];
     if (t.owner === 0 || t === ui.selected) continue;
@@ -293,6 +373,26 @@ function computeTargets() {
   }
   ui.targets = out;
 }
+
+// Hvor mange som sendes fra en egen base med valgt mengde (hovedstaden holder alltid en vakt)
+function sendable(b) {
+  const avail = Math.floor(b.troops) - (b.capital ? CONFIG.capitalGuard : 1);
+  return Math.max(0, share >= 1 ? avail : Math.min(avail, Math.floor(b.troops * share)));
+}
+function setMoveMode(on) {
+  ui.moveMode = on && !!ui.selected;
+  $('btn-move').classList.toggle('on', ui.moveMode);
+  $('btn-move').textContent = ui.moveMode ? '✕ Avbryt' : '⇄ Flytt';
+  computeTargets(); showHint();
+}
+$('btn-move').addEventListener('click', () => {
+  if (!game || !ui.selected) return;
+  if (!ui.moveMode && sendable(ui.selected) < 1) { toast('For få soldater å flytte.', 'bad'); return; }
+  if (!ui.moveMode && ![...ui.reach].some(id => game.tiles[id].owner === 0 && game.tiles[id] !== ui.selected)) {
+    toast('Ingen andre egne baser å flytte til.', 'bad'); return;
+  }
+  setMoveMode(!ui.moveMode); play('tap');
+});
 
 // Forhåndsvisning av kamp mens man drar: viser om man vinner, og hvor mange som trengs
 function preview(from, to) {
@@ -322,6 +422,18 @@ function trySend(from, to) {
 function defenseText(b) { return '×' + game.defenseFactor(b).toFixed(1); }
 function showInfo() {
   const b = ui.inspect, el = $('info');
+  if (ui.army && (!game || !game.armies.includes(ui.army))) ui.army = null;
+  $('btn-recall').classList.toggle('hidden', !ui.army);
+  if (game && ui.army) {
+    // Hær på marsj: hvor den skal, og en knapp for å snu
+    const a = ui.army, d = game.tiles[game.dest(a)], back = game.tiles[a.route[a.leg]];
+    el.classList.remove('hidden');
+    $('info-title').innerHTML = `<span class="dot" style="background:${game.player.color}"></span>⚔️ Hær på marsj`;
+    $('info-sub').textContent = `${a.men} menn · ${d.owner === 0 ? 'flytter til' : 'angriper'} ${d.base.name}`;
+    $('info-stats').classList.add('hidden'); $('info-actions').classList.add('hidden'); $('btn-all').classList.add('hidden');
+    $('btn-recall').disabled = back.owner !== 0;
+    return;
+  }
   if (!game || !b) { el.classList.add('hidden'); return; }
   el.classList.remove('hidden');
   const own = b.owner === 0;
@@ -352,9 +464,10 @@ function showInfo() {
     const rally = $('btn-rally');
     rally.classList.toggle('hidden', b.capital);
     const isRally = game.player.rally === b.id;
-    rally.textContent = isRally ? '⚑ Samles her ✓' : '⚑ Samle her';
+    rally.textContent = isRally ? '⚑ Samles ✓' : '⚑ Samle';
     rally.classList.toggle('on', isRally);
-    $('btn-share').textContent = share === 1 ? 'Send: alle' : 'Send: ½';
+    $('btn-share').textContent = share === 1 ? '👥 Alle' : '👥 ½';
+    $('btn-move').disabled = !ui.selected || ui.selected !== b;
   }
 }
 // Dine baser som har vei rett til målet (én etappe), og hvor mange hver kan sende
@@ -424,6 +537,24 @@ canvas.addEventListener('pointerup', e => {
     else select(d.from);
     return;
   }
+  // Flyttemodus: neste trykk på en egen base flytter soldatene dit; alt annet avbryter
+  if (ui.moveMode) {
+    const from = ui.selected;
+    if (b && b.owner === 0 && b !== from && ui.reach && ui.reach.has(b.id)) {
+      const r = game.sendArmy(from.id, b.id, 0, share);
+      if (r.ok) { play('rally'); toast(`⇄ Soldatene marsjerer til ${b.base.name}.`, 'good'); }
+      else toast(r.reason, 'bad');
+      ui.moveMode = false; select(null); setMoveMode(false); return;
+    }
+    // Alt annet avbryter bare – et bomtrykk i flyttemodus skal aldri sende et angrep
+    setMoveMode(false);
+    if (b && b.owner === 0 && b !== from) toast('Ingen vei dit herfra.', 'bad');
+    select(from); return;
+  }
+  // Trykk på en egen hær på marsj: vis den, med «Snu»
+  const army = armyAt(p.x, p.y);
+  // (men et trykk midt på en base velger basen, også når en hær står like ved)
+  if (army && !(b && Math.hypot(p.x - b.x, p.y - b.y) < renderer.size * 0.6)) { showArmy(army); play('tap'); return; }
   if (!b) { select(null); return; }
   // Trykk på en egen base velger den alltid (sender aldri soldater mellom egne baser ved et uhell).
   // Å flytte soldater hjemme gjøres ved å dra, med «Hent» eller med samlingspunktet.
@@ -446,7 +577,7 @@ function updateSliderLabels() {
 }
 $('btn-share').addEventListener('click', () => {
   share = share === 1 ? 0.5 : 1;
-  $('btn-share').textContent = share === 1 ? 'Send: alle' : 'Send: ½';
+  $('btn-share').textContent = share === 1 ? '👥 Alle' : '👥 ½';
   computeTargets();
 });
 $('btn-speed').addEventListener('click', () => {
@@ -463,7 +594,9 @@ function setPaused(p) {
   if (p) {
     saveGame();
     const L = game.level != null ? LEVELS[game.level] : null;
+    const D = game.setup.daily ? dailyInfo(game.setup.daily) : null;
     $('pause-goal').innerHTML = L ? `<b>${L.icon} Nivå ${game.level + 1}: ${L.name}</b><br>${L.goal}` :
+      D ? `<b>📅 Dagens slag · ${D.twist.icon} ${D.twist.name}</b><br>${D.twist.text}` :
       `Fri kamp · ${DIFFICULTY[game.difficulty].label} · ${fmtTime(game.time)}`;
   }
 }
@@ -477,7 +610,7 @@ $('btn-mute').addEventListener('click', () => {
 });
 $('btn-restart').addEventListener('click', () => {
   $('pause').classList.add('hidden');
-  startGame(null, game.level);
+  startGame(null, game.level, game.setup.daily || null);
 });
 $('btn-quit').addEventListener('click', () => {
   saveGame();
@@ -497,8 +630,8 @@ for (const b of $('diff').querySelectorAll('button')) {
     setTab('free');
   });
 }
-$('btn-level').addEventListener('click', () => startGame(null, menuTab === 'levels' ? selectedLevel : null));
-$('btn-again').addEventListener('click', () => startGame(null, game ? game.level : null));
+$('btn-level').addEventListener('click', () => startGame(null, menuTab === 'levels' ? selectedLevel : null, menuTab === 'daily' ? dateKey() : null));
+$('btn-again').addEventListener('click', () => startGame(null, game ? game.level : null, game ? game.setup.daily || null : null));
 $('btn-next').addEventListener('click', () => { selectedLevel = Math.min(LEVELS.length - 1, game.level + 1); startGame(null, selectedLevel); });
 $('btn-continue').addEventListener('click', () => {
   const g = Game.load(loadSaved());
@@ -710,8 +843,9 @@ function endGame() {
   localStorage.removeItem(SAVE_KEY);
   const o = game.over, p = game.player, lv = game.level;
   const L = lv != null ? LEVELS[lv] : null;
+  const daily = game.setup.daily || null;
   const before = rankOf(stats.points);
-  let stars = 0, gained = 0, unlocked = false;
+  let stars = 0, gained = 0, unlocked = false, dailyNew = false;
   if (o.win) {
     stats.wins++; stats.streak++; stats.bestStreak = Math.max(stats.bestStreak, stats.streak);
     if (!stats.best || game.time < stats.best) stats.best = game.time;
@@ -722,6 +856,21 @@ function endGame() {
       unlocked = !prev && lv + 1 < LEVELS.length;
       gained = Math.max(0, stars - prev) * DIFF_MULT[L.diff];
       stats.levels[L.id] = Math.max(prev, stars);
+    } else if (daily) {
+      // Dagens slag: poeng for nye stjerner i dag, og rekken vokser med første seier hver dag
+      stars = starsFor(game.time);
+      const prev = stats.daily.stars[daily] || 0;
+      gained = Math.max(0, stars - prev) * 2;
+      stats.daily.stars[daily] = Math.max(prev, stars);
+      if (stats.daily.last !== daily) {
+        stats.daily.streak = stats.daily.last === prevDay(daily) ? stats.daily.streak + 1 : 1;
+        stats.daily.last = daily;
+        stats.daily.best = Math.max(stats.daily.best, stats.daily.streak);
+        dailyNew = true;
+      }
+      // Gamle datoer trengs ikke: behold bare de siste 60
+      const keys = Object.keys(stats.daily.stars).sort();
+      for (const k of keys.slice(0, Math.max(0, keys.length - 60))) delete stats.daily.stars[k];
     } else {
       stars = starsFor(game.time);
       gained = stars * DIFF_MULT[game.difficulty];
@@ -735,7 +884,7 @@ function endGame() {
   }
   saveStats();
   const after = rankOf(stats.points), next = nextRank(stats.points);
-  $('end-level').innerHTML = L ? `${L.icon} Nivå ${lv + 1} · ${L.name}` : `Fri kamp · ${DIFFICULTY[game.difficulty].label}`;
+  $('end-level').innerHTML = L ? `${L.icon} Nivå ${lv + 1} · ${L.name}` : daily ? `📅 Dagens slag · ${fmtDate(daily)}` : `Fri kamp · ${DIFFICULTY[game.difficulty].label}`;
   $('end-title').textContent = o.win ? '🏆 Seier!' : '💀 Nederlag';
   $('end-stars').innerHTML = o.win ? [0, 1, 2].map(i => `<span class="${i < stars ? 'on' : ''}" style="animation-delay:${0.3 + i * 0.25}s">★</span>`).join('') : '';
   $('end-reason').textContent = o.reason;
@@ -746,6 +895,7 @@ function endGame() {
     `Vinn på under ${fmtTime(limits[stars - 1])} for ${stars + 1} stjerner.`;
   else if (!o.win) tip = lossTip();
   if (unlocked) tip = `🔓 Nivå ${lv + 2} er låst opp: ${LEVELS[lv + 1].icon} ${LEVELS[lv + 1].name}`;
+  if (dailyNew) tip = `🔥 ${stats.daily.streak} ${stats.daily.streak === 1 ? 'dag' : 'dager'} på rad! Kom tilbake i morgen for et nytt kart.` + (stars < 3 ? ` ${tip}` : '');
   $('end-rank').innerHTML = `${promo}<div>${gained ? `+${gained} poeng · ` : ''}${after.icon} ${after.name}${next ? ` · ${next.at - stats.points} til ${next.name}` : ''}</div><small>${tip}</small>`;
   $('end-stats').innerHTML = `
     <div>Tid<b>${fmtTime(game.time)}</b></div>
@@ -814,4 +964,4 @@ showContinue();
 startDemo();
 
 // For feilsøking i konsollen
-window.__empire = { get game() { return game; } };
+window.__empire = { get game() { return game; }, get ui() { return ui; } };

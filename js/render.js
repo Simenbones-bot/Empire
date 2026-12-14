@@ -753,7 +753,18 @@ export class Renderer {
       const fs = Math.max(9, s * 0.38);
       for (const tg of ui.targets) {
         const t = tg.t;
-        drawChip(ctx, t.x, t.y - s * 0.95, tg.win ? '✓' : `✗ ${tg.need}`, tg.win ? '#16a34a' : '#b91c1c', fs);
+        if (tg.move) drawChip(ctx, t.x, t.y - s * 0.95, `⇢ ${tg.men}`, '#2563eb', fs);
+        else drawChip(ctx, t.x, t.y - s * 0.95, tg.win ? '✓' : `✗ ${tg.need}`, tg.win ? '#16a34a' : '#b91c1c', fs);
+      }
+    }
+
+    if (ui.army && game.armies.includes(ui.army)) {
+      // Valgt hær på marsj: pulserende ring rundt den
+      const a = ui.army, p = game.tiles[a.path[a.seg]], q = game.tiles[a.path[a.seg + 1]];
+      if (q) {
+        const x = p.x + (q.x - p.x) * a.t, y = p.y + (q.y - p.y) * a.t + s * 0.1;
+        ctx.strokeStyle = '#fde68a'; ctx.lineWidth = 2.5;
+        ctx.beginPath(); ctx.arc(x, y, s * (0.62 + 0.06 * Math.sin(rt * 8)), 0, TAU); ctx.stroke();
       }
     }
 

@@ -281,6 +281,21 @@ export class Game {
     return { ok: true, sea: r.sea };
   }
 
+  // Snu en hær på marsj: den går tilbake til den siste egne basen den passerte
+  recallArmy(a, owner) {
+    if (!this.armies.includes(a) || a.owner !== owner) return { ok: false, reason: 'Ikke din hær' };
+    const from = a.route[a.leg], to = a.route[a.leg + 1];
+    const back = this.tiles[from];
+    if (back.owner !== owner) return { ok: false, reason: 'Basen bak hæren er ikke din lenger' };
+    const e = this.edge(to, from);
+    if (!e) return { ok: false, reason: 'Kan ikke snu her' };
+    const n = a.path.length;
+    a.route = [to, from]; a.leg = 0;
+    a.seg = n - 2 - a.seg; a.t = 1 - a.t;
+    a.path = e.tiles; a.sea = e.sea;
+    return { ok: true, base: back };
+  }
+
   startLeg(a) {
     const e = this.edge(a.route[a.leg], a.route[a.leg + 1]);
     a.path = e.tiles; a.sea = e.sea; a.seg = 0; a.t = 0;

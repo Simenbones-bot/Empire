@@ -268,6 +268,7 @@ h2 { margin: 0 0 6px; font-size: 32px; font-family: var(--title); font-weight: 9
 .stat.full b { color: #fca5a5; }
 .cmp-p { font-size: 11px; }
 .st-off { color: rgba(255, 255, 255, 0.22); }
+.daily-row .st-on { color: var(--gold); }
 
 /* ---------- Teknologikappløp ---------- */
 .tech-race { font-size: 11px; margin-top: 4px; padding: 2px 7px; border-radius: 7px; background: rgba(0, 0, 0, 0.25); }
@@ -383,3 +384,16 @@ body:has(#hint.top:not(.hidden)) #toasts { top: calc(var(--hud-top, 110px) + 74p
 .brief-tags { display: flex; flex-wrap: wrap; gap: 5px; justify-content: center; margin: 0 0 12px; }
 .brief-tags span { font-size: 11.5px; background: rgba(0, 0, 0, 0.3); border: 1px solid rgba(255, 255, 255, 0.14); border-radius: 999px; padding: 3px 9px; }
 #brief .level-goal { font-size: 14px; }
+#btn-move.on { border-color: #60a5fa; background: linear-gradient(180deg, #2563eb, #1e40af); box-shadow: 0 0 10px rgba(96, 165, 250, 0.6); }
+#btn-share { flex: .7; }
+/* Dagens slag */
+.tabs button { position: relative; }
+.tabs button.new::after { content: ''; position: absolute; top: 5px; right: 8px; width: 8px; height: 8px; border-radius: 50%; background: #ef4444; box-shadow: 0 0 6px #ef4444; }
+.daily-card { background: rgba(0, 0, 0, 0.28); border: 1px solid rgba(243, 201, 105, 0.25); border-radius: 12px; padding: 10px 12px; margin: 2px 0 10px; text-align: left; }
+.daily-date { font-size: 12px; opacity: .8; margin-bottom: 6px; }
+.daily-twist { display: flex; gap: 10px; align-items: center; }
+.daily-twist > span { font-size: 28px; }
+.daily-twist b { color: var(--gold); font-size: 15px; display: block; }
+.daily-twist small { font-size: 12.5px; opacity: .9; line-height: 1.3; }
+.daily-row { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; margin-top: 8px; font-weight: 700; }
+.daily-foot { display: block; font-size: 11px; opacity: .65; margin-top: 6px; }

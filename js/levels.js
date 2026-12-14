@@ -56,3 +56,33 @@ export function levelSetup(i) {
     // På øykart må du faktisk over havet: å eie fastlandet er ikke nok
     surrender: L.shape === 'strait' || L.shape === 'islands' ? 0.85 : null };
 }
+
+// ---------- Dagens slag ----------
+// Et nytt kart hver dag, likt for alle: frø, kartform og dagens vri kommer fra datoen.
+export const TWISTS = [
+  { id: 'vanlig', icon: '⚔️', name: 'Vanlig dag', text: 'Tre fiender. Vinn så fort du kan.' },
+  { id: 'bronse', icon: '🛡️', name: 'Bronsealder', text: 'Alle starter med bronsevåpen.', playerTier: 1, aiTier: 1 },
+  { id: 'kasse', icon: '💰', name: 'Krigskasse', text: 'Du starter med en ekstra stor hær i hovedstaden.', playerTroops: 30 },
+  { id: 'lynkrig', icon: '⚡', name: 'Lynkrig', text: 'Svakere fiender, men du må vinne innen 12 minutter.', timeLimit: 720, ai: { aiIncome: 0.6 } },
+  { id: 'sterke', icon: '🔥', name: 'Sterke fiender', text: 'Fiendene har mer inntekt enn vanlig.', ai: { aiIncome: 0.95 } },
+];
+const DAILY_SHAPES = [null, null, 'ring', 'isthmus', 'ridge'];
+const SHAPE_NAMES = { ring: 'Innhav', isthmus: 'Landbro', ridge: 'Fjellkjede' };
+// Lokal dato som «2026-12-14»
+export function dateKey(d = new Date()) {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+export function dailyInfo(key) {
+  let h = 2166136261;
+  for (const c of key) { h ^= c.charCodeAt(0); h = Math.imul(h, 16777619); }
+  h >>>= 0;
+  const shape = DAILY_SHAPES[h % DAILY_SHAPES.length];
+  const twist = TWISTS[(h >>> 8) % TWISTS.length];
+  return { key, seed: h % 1e8, shape, shapeName: shape ? SHAPE_NAMES[shape] : 'Kontinent', twist };
+}
+export function dailySetup(key) {
+  const d = dailyInfo(key), t = d.twist;
+  return { ...levelDims(180), seed: d.seed, difficulty: 'normal', shape: d.shape, daily: key,
+    playerTier: t.playerTier || 0, aiTier: t.aiTier || 0, playerTroops: t.playerTroops || null,
+    timeLimit: t.timeLimit || 0, ai: t.ai || null };
+}

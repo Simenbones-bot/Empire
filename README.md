@@ -7,6 +7,7 @@ Et lett og mobilvennlig strategispill: voks, forsk og erobre.
   - **Kartformer** (`SHAPES` i `js/map.js`): kontinent, 🏔️ fjellkjede med to pass, 🌉 landbro (smalt eid), ⛵ øy over sundet (fienden på en øy, som Taiwan eller England), 🏝️ øygruppe og 🌊 innhav (land i ring rundt et hav).
   - **Oppdrag:** vanlig erobring, ⏳ «Hold ut!» (overlev mot overmakt, stjerner etter hvor mye land du har igjen) og ⚡ «Lynkrig» (sterk start, men tidsfrist).
   - På øykart må du eie 85 % av landet for at fiendene skal overgi seg, så du må faktisk over havet.
+- **📅 Dagens slag:** ett nytt kart hver dag, likt for alle (frø, kartform og «dagens vri» kommer fra datoen: vanlig, bronsealder, krigskasse, lynkrig eller sterke fiender). Gir stjerner og en rekke 🔥 av dager på rad. Oppsettet ligger i `dailySetup` i `js/levels.js`.
 - **Fri kamp:** tilfeldig kart (oftest kontinent, av og til innhav, landbro eller fjellkjede) mot tre fiender på Lett, Normal eller Vanskelig.
 - **Pause** (⏸) gir en meny med lyd, start på nytt og «Til menyen» (partiet lagres).
 
@@ -14,7 +15,7 @@ Et lett og mobilvennlig strategispill: voks, forsk og erobre.
 - **Mål:** ta fiendenes hovedsteder. Tar du en hovedstad, underkaster hele riket seg deg (basene skifter side med halve garnisonen). Tar en fiende en annen fiendes hovedstad, gjør provinsene opprør og blir frie, så ingen AI vokser seg uslåelig. Faller din hovedstad, har du tapt. Hovedstaden beholder alltid en vakt (minst 10, eller en del av hele hæren), og en beleiret hovedstad får inn færre nye soldater.
 - **Mål-merker:** når du velger en base, får alle mål et merke: grønn ✓ betyr at angrepet vinner, rød ✗ 30 betyr at du trenger 30 soldater.
 - **Trusselvarsel:** fiendtlige hærer på vei mot dine baser vises med rød stiplet rute og ⚠ på målet. Trykk på basen og velg «Hent» for å samle forsvarere fra nabobasene.
-- **Samlet angrep:** trykk på en fiendtlig base og velg «Alle naboer» for å angripe fra alle dine baser som grenser til den. Trykk på en egen base for «Send: alle / ½», «⚑ Samle her» og «🛡️ Hent».
+- **Samlet angrep:** trykk på en fiendtlig base og velg «Alle naboer» for å angripe fra alle dine baser som grenser til den. Trykk på en egen base for «⇄ Flytt», «🛡️ Hent», «⚑ Samle» og «👥 Alle / ½».
 - **Lagring:** partiet lagres automatisk i nettleseren, og menyen viser «Fortsett».
 - Du vokser deg sterk og erobrer fienden.
 - Du velger selv hvor mye av inntekten som går til **militær** og hvor mye til **teknologi**.
@@ -38,7 +39,9 @@ Et lett og mobilvennlig strategispill: voks, forsk og erobre.
 - Trykk hvor som helst i en av dine provinser, så på målet. Eller dra fra provins til provins.
 - Når du drar, viser spillet om angrepet vinner (og omtrent hvor mange som overlever), eller hvor mange som trengs.
 - Trykk på en fiendtlig eller nøytral base for å se hva den er verdt og hvor sterk den er.
-- «Send: alle / ½» på infokortet velger hvor mange som sendes.
+- **Flytte soldater hjemme:** trykk på en egen base, så «⇄ Flytt», og så på basen de skal til (blått merke). Et trykk et annet sted avbryter, så det blir aldri et angrep ved et uhell.
+- **Snu en hær:** trykk på en av dine hærer på marsj og velg «↩ Snu». Den går tilbake til den siste egne basen den passerte.
+- «👥 Alle / ½» på infokortet velger hvor mange som sendes.
 - Du vinner når alle fiendenes hovedsteder er dine, eller når du eier 65 % av landet.
 
 ## Kjøre lokalt

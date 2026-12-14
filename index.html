@@ -60,6 +60,7 @@
             <div id="info-sub"></div>
           </div>
           <button id="btn-all" class="pill hidden">⚔️ Alle naboer</button>
+          <button id="btn-recall" class="pill hidden" title="Hæren snur og går tilbake">↩ Snu</button>
         </div>
         <div class="info-stats" id="info-stats">
           <div title="Forsvarsfaktor: hvor mye sterkere hver forsvarer er">🛡️ <b id="info-def"></b> <small>forsvar</small></div>
@@ -67,9 +68,10 @@
           <div title="Soldater i basen">⚔️ <b id="info-men"></b> <small>menn</small></div>
         </div>
         <div class="info-actions hidden" id="info-actions">
-          <button id="btn-share" class="pill" title="Hvor mange som sendes">Send: alle</button>
-          <button id="btn-rally" class="pill">⚑ Samle her</button>
-          <button id="btn-hent" class="pill">🛡️ Hent</button>
+          <button id="btn-move" class="pill" title="Flytt soldater til en annen av dine baser">⇄ Flytt</button>
+          <button id="btn-hent" class="pill" title="Hent soldater fra nabobasene hit">🛡️ Hent</button>
+          <button id="btn-rally" class="pill" title="Nye soldater marsjerer hit av seg selv">⚑ Samle</button>
+          <button id="btn-share" class="pill" title="Hvor mange som sendes">Alle</button>
         </div>
       </div>
       <div id="budget">
@@ -104,11 +106,15 @@
       <button id="btn-level" class="big"></button>
       <div class="tabs" role="tablist">
         <button id="tab-levels" class="on" role="tab">🗺️ Felttog</button>
+        <button id="tab-daily" role="tab">📅 Dagens</button>
         <button id="tab-free" role="tab">⚔️ Fri kamp</button>
       </div>
       <div id="pane-levels">
         <div id="levels" class="levels"></div>
         <p id="level-goal" class="level-goal"></p>
+      </div>
+      <div id="pane-daily" class="hidden">
+        <div id="daily-card" class="daily-card"></div>
       </div>
       <div id="pane-free" class="hidden">
         <p class="level-goal">Tilfeldig kart mot tre fiender. Vinn fort for flere stjerner.</p>
@@ -122,7 +128,7 @@
         <summary>Slik spiller du</summary>
         <ul class="howto">
           <li>🎯 <b>Mål:</b> ta fiendenes hovedsteder ★. Tar du en hovedstad, underkaster hele riket seg deg. Faller din, har du tapt.</li>
-          <li>👆 Trykk i en av <b class="blue">dine</b> provinser, så på målet. Alle mål får et merke: <b class="ok">✓</b> = du vinner, <b class="no">✗ 30</b> = du trenger 30 soldater. Trykk på en annen egen base, så velges den i stedet. For å flytte soldater mellom egne baser: dra, eller bruk «Hent».</li>
+          <li>👆 Trykk i en av <b class="blue">dine</b> provinser, så på målet. Alle mål får et merke: <b class="ok">✓</b> = du vinner, <b class="no">✗ 30</b> = du trenger 30 soldater. For å flytte soldater mellom egne baser: trykk på basen, så <b>⇄ Flytt</b> og så på basen de skal til. Du kan også dra, eller bruke «Hent». Sendte du feil? Trykk på hæren og velg <b>↩ Snu</b>.</li>
           <li>🏰 Landet er delt i provinser. Ta <b>basen</b> i midten, så får du hele provinsen og inntekten.</li>
           <li>⚑ Nye soldater mønstres i hovedstaden ★. Sett et samlingspunkt ved fronten, så marsjerer de dit selv.</li>
           <li>⚖️ Glidebryteren velger <b>militær</b> (flere soldater) eller <b>teknologi</b> (sterkere soldater). Flere baser gir plass til en større hær.</li>
