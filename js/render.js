@@ -53,6 +53,7 @@ export class Renderer {
     this.size = 20; this.ox = 0; this.oy = 0; this.dpr = 1;
     this.particles = [];
     this.rings = [];
+    this.floats = [];
     this.lastNow = performance.now();
     this.game = null;
   }
@@ -86,7 +87,7 @@ export class Renderer {
   attach(game) {
     if (this.game === game) return;
     this.game = game;
-    this.particles.length = 0; this.rings.length = 0;
+    this.particles.length = 0; this.rings.length = 0; this.floats.length = 0;
     this.prevOwner = game.tiles.map(t => t.owner);
     this.prevTier = game.factions.map(f => f.tier);
     this.lastGameTime = game.time;
@@ -444,6 +445,11 @@ export class Renderer {
     }
   }
 
+  // Tekst som stiger opp fra en base (f.eks. «+4.5 💰» når du tar den)
+  floatText(t, text, color) {
+    this.floats.push({ x: t.x, y: t.y - this.size * 0.9, text, color, age: 0, life: 1.8 });
+  }
+
   spawn(p) {
     if (this.particles.length >= MAX_PARTICLES) return;
     p.age = 0; this.particles.push(p);
@@ -707,6 +713,40 @@ export class Renderer {
       ctx.beginPath(); ctx.arc(sel.x, sel.y, s * 0.9, 0, TAU);
       ctx.strokeStyle = `rgba(255,255,255,${0.35 + pulse * 0.3})`; ctx.lineWidth = s * 0.28; ctx.stroke();
       ctx.strokeStyle = '#fff'; ctx.lineWidth = 2.5; ctx.stroke();
+    }
+
+    // Veiledning: pulserende ring og en hånd som peker
+    if (ui.guide) {
+      const g = ui.guide, bounce = Math.abs(Math.sin(rt * 3.5)) * s * 0.35;
+      for (let k = 0; k < 2; k++) {
+        const u = ((rt * 0.8 + k * 0.5) % 1);
+        ctx.globalAlpha = 1 - u;
+        ctx.strokeStyle = '#f3c969'; ctx.lineWidth = 3;
+        ctx.beginPath(); ctx.arc(g.x, g.y, s * (0.6 + u * 0.9), 0, TAU); ctx.stroke();
+      }
+      ctx.globalAlpha = 1;
+      ctx.font = `${Math.round(s * 1.1)}px system-ui, sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.shadowColor = 'rgba(0,0,0,0.5)'; ctx.shadowBlur = 6;
+      ctx.fillText('👇', g.x, g.y - s * 1.25 - bounce);
+      ctx.shadowBlur = 0;
+    }
+
+    // Stigende tekster
+    if (this.floats.length) {
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.font = `900 ${Math.max(12, Math.round(s * 0.5))}px system-ui, sans-serif`;
+      let k = 0;
+      for (const f of this.floats) {
+        f.age += dt;
+        if (f.age >= f.life) continue;
+        this.floats[k++] = f;
+        const u = f.age / f.life, y = f.y - u * s * 1.4;
+        ctx.globalAlpha = u < 0.7 ? 1 : 1 - (u - 0.7) / 0.3;
+        ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(0,0,0,0.7)'; ctx.strokeText(f.text, f.x, y);
+        ctx.fillStyle = f.color; ctx.fillText(f.text, f.x, y);
+      }
+      this.floats.length = k;
+      ctx.globalAlpha = 1;
     }
 
     // Dra-pil

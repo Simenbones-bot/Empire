@@ -1,8 +1,9 @@
 // Oppstart, input og brukergrensesnitt.
-import { TIERS, DIFFICULTY, CONFIG, TERRAIN, BASES } from './config.js';
+import { TIERS, DIFFICULTY, CONFIG, TERRAIN, BASES, PERSONAS } from './config.js';
 import { Game } from './game.js';
 import { AI } from './ai.js';
 import { Renderer } from './render.js';
+import { play, isMuted, setMuted, unlock } from './sfx.js';
 
 const $ = id => document.getElementById(id);
 const canvas = $('map');
@@ -16,11 +17,35 @@ const ui = { selected: null, reach: null, drag: null, inspect: null };
 let hintStep = 0;
 
 // ---------- Statistikk ----------
-const stats = JSON.parse(localStorage.getItem('empire.stats') || '{"played":0,"wins":0,"best":null}');
+const stats = Object.assign({ played: 0, wins: 0, best: null, points: 0, streak: 0, bestStreak: 0, stars: {} },
+  JSON.parse(localStorage.getItem('empire.stats') || '{}'));
 function saveStats() { localStorage.setItem('empire.stats', JSON.stringify(stats)); }
+
+// Rang: hver seier gir stjerner (raskere = flere), ganget med vanskelighetsgraden
+const RANKS = [
+  { name: 'Høvding', icon: '🪓', at: 0 },
+  { name: 'Jarl',    icon: '🛡️', at: 4 },
+  { name: 'Konge',   icon: '👑', at: 12 },
+  { name: 'Keiser',  icon: '🏛️', at: 30 },
+  { name: 'Legende', icon: '🌟', at: 60 },
+];
+const DIFF_MULT = { easy: 1, normal: 2, hard: 3 };
+const STAR_TIMES = [14 * 60, 8 * 60];   // under 14 min = ★★, under 8 min = ★★★
+function rankOf(points) { let r = RANKS[0]; for (const x of RANKS) if (points >= x.at) r = x; return r; }
+function nextRank(points) { return RANKS.find(x => x.at > points); }
+function starsFor(time) { return 1 + STAR_TIMES.filter(s => time <= s).length; }
+const starStr = n => `<span class="st-on">${'★'.repeat(n)}</span><span class="st-off">${'★'.repeat(3 - n)}</span>`;
+
 function showStats() {
-  const best = stats.best ? ` · Raskeste seier: ${fmtTime(stats.best)}` : '';
-  $('stats').textContent = stats.played ? `Seire: ${stats.wins} av ${stats.played}${best}` : '';
+  const r = rankOf(stats.points), n = nextRank(stats.points);
+  $('rank').innerHTML = `<span class="rank-icon">${r.icon}</span><span><b>${r.name}</b><small>${n ? `${n.at - stats.points} poeng til ${n.name}` : 'Høyeste rang!'}</small></span>`;
+  const best = stats.best ? ` · Raskeste: ${fmtTime(stats.best)}` : '';
+  const streak = stats.streak > 1 ? ` · 🔥 ${stats.streak} på rad` : '';
+  $('stats').textContent = stats.played ? `Seire: ${stats.wins} av ${stats.played}${best}${streak}` : 'Ta alle fiendenes hovedsteder for å vinne.';
+  for (const b of $('diff').querySelectorAll('button')) {
+    const st = stats.stars[b.dataset.d] || 0;
+    b.innerHTML = `${DIFFICULTY[b.dataset.d].label}<small>${starStr(st)}</small>`;
+  }
 }
 const fmtTime = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 
@@ -56,6 +81,7 @@ function startGame() {
   $('menu').classList.add('hidden'); $('end').classList.add('hidden');
   $('toasts').innerHTML = '';
   stats.played++; saveStats();
+  unlock();
   lastTier = 0;
   hintStep = localStorage.getItem('empire.tutorialDone') ? 99 : 0;
   showHint();
@@ -81,7 +107,7 @@ window.addEventListener('resize', layout);
 // ---------- Hint for nye spillere ----------
 const HINTS = [
   'Trykk på hovedstaden din ★, så på en grå nabobase for å erobre provinsen.',
-  'Trykk på en egen base og velg ⚑ Samlingspunkt. Da marsjerer nye soldater dit av seg selv.',
+  'Trykk på den nye basen og velg ⚑ Samlingspunkt. Da går nye soldater dit av seg selv.',
   'Flytt glidebryteren for å velge militær eller teknologi.',
 ];
 function showHint() {
@@ -93,6 +119,29 @@ function advanceHint(step) {
   if (hintStep === step) {
     hintStep++; showHint();
     if (hintStep >= HINTS.length) localStorage.setItem('empire.tutorialDone', '1');
+  }
+}
+
+// Pekende hånd for nye spillere: viser nøyaktig hvor man skal trykke
+function updateGuide() {
+  ui.guide = null;
+  if (!game || game.over || hintStep > 1) return;
+  const cap = game.capitalOf(game.player);
+  if (!cap) return;
+  if (hintStep === 0) {
+    if (ui.selected !== cap) { ui.guide = cap; return; }
+    // Det letteste målet ved siden av hovedstaden
+    let best = null, bestNeed = Infinity;
+    for (const e of game.map.adj.get(cap.id)) {
+      const t = game.tiles[e.to];
+      if (t.owner === 0 || e.sea) continue;
+      const need = game.previewBattle(0, 0, t).need;
+      if (need < bestNeed) { bestNeed = need; best = t; }
+    }
+    ui.guide = best;
+  } else if (hintStep === 1 && game.player.bases >= 2) {
+    if (ui.inspect && ui.inspect.owner === 0 && !ui.inspect.capital) return; // knappen er synlig nå
+    ui.guide = game.bases.find(b => b.owner === 0 && !b.capital) || null;
   }
 }
 
@@ -125,7 +174,7 @@ function preview(from, to) {
   if (to.owner === 0) return null;
   const r = game.findRoute(from.id, to.id, 0);
   if (!r) return { text: 'Ingen vei', win: false };
-  let men = share >= 1 ? Math.floor(from.troops) - 1 : Math.floor(from.troops * share);
+  let men = Math.min(Math.floor(from.troops) - (from.capital ? CONFIG.capitalGuard : 1), share >= 1 ? Infinity : Math.floor(from.troops * share));
   const surv = r.sea ? (CONFIG.seaSurvival[game.player.tier] ?? 0.7) : 1;
   const pv = game.previewBattle(Math.floor(men * surv), 0, to, r.lastSea);
   if (pv.win) return { text: `✓ Seier · ~${pv.left} igjen`, win: true };
@@ -136,6 +185,7 @@ function trySend(from, to) {
   const r = game.sendArmy(from.id, to.id, 0, share);
   if (!r.ok) toast(r.reason, 'bad');
   else {
+    play('send');
     if (r.sea) toast('⛵ Hæren seiler. Mange vil gå tapt på overfarten.', 'info');
     advanceHint(0);
   }
@@ -167,7 +217,7 @@ $('btn-rally').addEventListener('click', () => {
   const b = ui.inspect;
   if (!game || !b || b.owner !== 0) return;
   if (game.player.rally === b.id) { game.player.rally = -1; toast('Samlingspunkt fjernet. Nye soldater blir i hovedstaden.'); }
-  else { game.setRally(0, b.id); toast(`⚑ Nye soldater marsjerer nå til ${b.base.name}.`, 'good'); advanceHint(1); }
+  else { game.setRally(0, b.id); play('rally'); toast(`⚑ Nye soldater marsjerer nå til ${b.base.name}.`, 'good'); advanceHint(1); }
   showInfo();
 });
 
@@ -231,6 +281,11 @@ $('btn-speed').addEventListener('click', () => {
 $('btn-pause').addEventListener('click', () => {
   paused = !paused; $('btn-pause').textContent = paused ? '▶' : '⏸';
 });
+$('btn-mute').textContent = isMuted() ? '🔇' : '🔊';
+$('btn-mute').addEventListener('click', () => {
+  setMuted(!isMuted()); $('btn-mute').textContent = isMuted() ? '🔇' : '🔊';
+  if (!isMuted()) { unlock(); play('tap'); }
+});
 document.addEventListener('visibilitychange', () => {
   if (document.hidden && game && !game.over) { paused = true; $('btn-pause').textContent = '▶'; }
 });
@@ -278,20 +333,51 @@ function drainEvents() {
       const T = TIERS[p.tier];
       banner(T.icon, 'Ny teknologi!', `${T.name}: ${T.note}`, 'tech');
       $('tech').classList.remove('levelup'); void $('tech').offsetWidth; $('tech').classList.add('levelup');
+      play('tech');
     }
     lastTier = p.tier;
   }
   for (const ev of game.events) {
-    if (ev.text.startsWith('🏰 Du erobret hovedstaden')) banner('🏰', 'Hovedstad erobret!', ev.text.replace('🏰 ', ''), 'good');
-    if (ev.text.startsWith('☠️')) banner('☠️', 'Et rike har falt', ev.text.replace('☠️ ', ''), 'good');
-    if (ev.text.startsWith('⚠️')) banner('⚠️', 'Hovedstaden er tapt!', 'Hovedstaden flyttes til en annen by.', 'bad');
-    if (ev.faction > 0 && ev.kind === 'bad' && ev.text.includes(' tok ')) {
-      if (game.time - lastLossToast < 6) continue;
-      lastLossToast = game.time;
+    const t = ev.tile >= 0 ? game.tiles[ev.tile] : null;
+    switch (ev.tag) {
+      case 'capital-won':
+        banner('🏰', 'Hovedstad erobret!', ev.text.replace('🏰 ', ''), 'good'); play('big'); shake(10);
+        break;
+      case 'fallen':
+        if (!ev.text.includes('falt')) banner('☠️', 'Et rike er utslettet', ev.text.replace('☠️ ', ''), 'good');
+        break;
+      case 'capital-lost':
+        banner('⚠️', 'Hovedstaden er tapt!', 'Riket ditt går i oppløsning.', 'bad'); play('defeat'); shake(14);
+        break;
+      case 'won':
+        play('capture');
+        if (t) renderer.floatText(t, `+${game.provinceIncome(t).toFixed(1)} 💰`, '#fde68a');
+        break;
+      case 'lost':
+        play('lost'); shake(5);
+        if (t) renderer.floatText(t, `−${game.provinceIncome(t).toFixed(1)} 💰`, '#fca5a5');
+        if (game.time - lastLossToast < 6) continue;
+        lastLossToast = game.time;
+        break;
+      case 'capital-attacked':
+        banner('🛡️', 'Hovedstaden angripes!', 'Faller den, faller riket. Send forsterkninger!', 'bad'); play('lost'); shake(6);
+        break;
+      case 'clash':
+        play('clash');
+        break;
     }
-    toast(ev.text, ev.kind);
+    if (ev.text) toast(ev.text, ev.kind);
   }
   game.events.length = 0;
+}
+
+// Rist skjermen litt ved store hendelser
+let shakeAmt = 0;
+function shake(n) { shakeAmt = Math.max(shakeAmt, n); }
+function updateShake(dt) {
+  if (shakeAmt <= 0.2) { if (shakeAmt) { canvas.style.transform = ''; shakeAmt = 0; } return; }
+  shakeAmt *= Math.pow(0.02, dt);
+  canvas.style.transform = `translate(${(Math.random() - 0.5) * shakeAmt}px, ${(Math.random() - 0.5) * shakeAmt}px)`;
 }
 
 // ---------- HUD ----------
@@ -301,7 +387,7 @@ function buildRivals() {
     '<span class="rv-more">📊</span>';
   $('cmp-rows').innerHTML = game.factions.map(f => `
     <div class="cmp-row${f.id === 0 ? ' me' : ''}" id="cmp-${f.id}" style="--c:${f.color}">
-      <div class="cmp-name"><span class="dot" style="background:${f.color}"></span><span class="cmp-n">${f.id === 0 ? 'Du' : f.name}</span><span class="cmp-tier"></span></div>
+      <div class="cmp-name"><span class="dot" style="background:${f.color}"></span><span class="cmp-n">${f.id === 0 ? 'Du' : f.name}</span>${f.persona ? `<span class="cmp-p" title="${PERSONAS[f.persona].label}">${PERSONAS[f.persona].icon}</span>` : ''}<span class="cmp-tier"></span></div>
       <div class="cmp-cell" data-k="land"><b></b><i><s></s></i></div>
       <div class="cmp-cell" data-k="troops"><b></b><i><s></s></i></div>
       <div class="cmp-cell" data-k="power"><b></b><i><s></s></i></div>
@@ -354,7 +440,8 @@ let hudTimer = 0;
 function updateHud() {
   const p = game.player;
   $('stat-land').querySelector('b').textContent = Math.round(p.tiles / game.map.landCount * 100) + '%';
-  $('stat-troops').querySelector('b').textContent = Math.floor(p.troopTotal);
+  $('stat-troops').querySelector('b').textContent = `${Math.floor(p.troopTotal)}/${Math.round(p.supply)}`;
+  $('stat-troops').classList.toggle('full', p.troopTotal >= p.supply - 1);
   $('stat-income').querySelector('b').textContent = p.income.toFixed(1);
   const T = TIERS[p.tier];
   $('tech-icon').textContent = T.icon; $('tech-name').textContent = T.name;
@@ -383,13 +470,28 @@ function updateHud() {
 
 function endGame() {
   const o = game.over, p = game.player;
+  const before = rankOf(stats.points);
+  let stars = 0, gained = 0;
   if (o.win) {
-    stats.wins++;
+    stats.wins++; stats.streak++; stats.bestStreak = Math.max(stats.bestStreak, stats.streak);
     if (!stats.best || game.time < stats.best) stats.best = game.time;
+    stars = starsFor(game.time);
+    gained = stars * DIFF_MULT[game.difficulty];
+    stats.points += gained;
+    stats.stars[game.difficulty] = Math.max(stats.stars[game.difficulty] || 0, stars);
+    play('big');
+  } else {
+    stats.streak = 0;
+    play('defeat');
   }
   saveStats();
+  const after = rankOf(stats.points), next = nextRank(stats.points);
   $('end-title').textContent = o.win ? '🏆 Seier!' : '💀 Nederlag';
+  $('end-stars').innerHTML = o.win ? [0, 1, 2].map(i => `<span class="${i < stars ? 'on' : ''}" style="animation-delay:${0.3 + i * 0.25}s">★</span>`).join('') : '';
   $('end-reason').textContent = o.reason;
+  const promo = after !== before ? `<div class="promo">${after.icon} Ny rang: <b>${after.name}</b>!</div>` : '';
+  const starHint = o.win && stars < 3 ? `Vinn på under ${fmtTime(STAR_TIMES[stars - 1])} for ${stars + 1} stjerner.` : '';
+  $('end-rank').innerHTML = `${promo}<div>${o.win ? `+${gained} poeng · ` : ''}${after.icon} ${after.name}${next ? ` · ${next.at - stats.points} til ${next.name}` : ''}</div><small>${starHint}</small>`;
   $('end-stats').innerHTML = `
     <div>Tid<b>${fmtTime(game.time)}</b></div>
     <div>Størst rike<b>${Math.round(p.peakTiles / game.map.landCount * 100)} % av landet</b></div>
@@ -398,6 +500,7 @@ function endGame() {
     <div>Egne tap<b>${Math.round(p.losses)}</b></div>
     <div>Vanskelighet<b>${DIFFICULTY[game.difficulty].label}</b></div>`;
   $('end').classList.remove('hidden');
+  $('hint').classList.add('hidden'); $('toasts').innerHTML = '';
 }
 
 // ---------- Løkke ----------
@@ -423,7 +526,8 @@ function frame(now) {
       }
     }
     hudTimer -= dt;
-    if (hudTimer <= 0) { hudTimer = 0.2; updateHud(); showInfo(); if (ui.selected) ui.reach = computeReach(ui.selected); }
+    if (hudTimer <= 0) { hudTimer = 0.2; updateHud(); showInfo(); updateGuide(); if (ui.selected) ui.reach = computeReach(ui.selected); }
+    updateShake(dt);
     renderer.draw(game, ui);
   } else if (demo) {
     acc += dt * 2;

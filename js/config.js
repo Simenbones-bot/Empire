@@ -4,9 +4,9 @@ export const TIERS = [
   { name: 'Pil og bue',   icon: '🏹', power: 1.0, cost: 0,    note: 'Enkle stammekrigere.' },
   { name: 'Bronse',       icon: '🛡️', power: 1.45, cost: 140, note: 'Skjold og spyd: +45 % styrke.' },
   { name: 'Jern og skip', icon: '⛵', power: 2.0, cost: 380,  note: 'Låser opp angrep over vann.' },
-  { name: 'Krutt',        icon: '💥', power: 2.8, cost: 850,  note: 'Musketter og kanoner.' },
-  { name: 'Industri',     icon: '🏭', power: 3.9, cost: 1700, note: 'Rifler, jernbane og dampskip.' },
-  { name: 'Moderne',      icon: '✈️', power: 5.5, cost: 3200, note: 'Stridsvogner og fly.' },
+  { name: 'Krutt',        icon: '💥', power: 2.8, cost: 850,  note: 'Kanoner river murer: borger og fjell beskytter mindre.' },
+  { name: 'Industri',     icon: '🏭', power: 3.9, cost: 1700, note: 'Tungt artilleri: murene betyr enda mindre.' },
+  { name: 'Moderne',      icon: '✈️', power: 5.5, cost: 3200, note: 'Stridsvogner og fly knuser festninger.' },
 ];
 
 // Terreng: rike sletter er lette å erobre, fjell gir lite, men er nesten umulige å ta.
@@ -20,8 +20,8 @@ export const TERRAIN = {
 
 // Baser er de strategiske knutepunktene. Hver base styrer en provins rundt seg.
 export const BASES = {
-  town: { name: 'By',   icon: '🏘️', income: 2.0, defense: 1.15 },
-  fort: { name: 'Borg', icon: '🏯', income: 0.6, defense: 1.6 },
+  town: { name: 'By',   icon: '🏘️', income: 2.0, defense: 1.15, supply: 22 },
+  fort: { name: 'Borg', icon: '🏯', income: 0.6, defense: 1.6,  supply: 14 },
 };
 
 export const CONFIG = {
@@ -32,11 +32,14 @@ export const CONFIG = {
   troopsPerIncome: 0.35,     // soldater per inntektspoeng brukt på militæret
   defenderBonus: 1.5,        // forsvareren er alltid sterkere (angriper taper mer)
   capitalBonus: 1.3,         // ekstra forsvar i hovedstaden
-  capitalIncome: 2,          // ekstra inntekt fra hovedstaden
-  rallyEvery: 3,             // sekunder mellom hver gang nye styrker sendes til samlingspunktet
-  rallyMin: 8,               // minst så mange nye soldater før de marsjerer
-  rallyKeep: 4,              // så mange blir alltid igjen i hovedstaden
+  capitalIncome: 2,
+  capitalGuard: 6,           // så mange blir alltid igjen i hovedstaden når du sender tropper          // ekstra inntekt fra hovedstaden
+  rallyEvery: 6,             // sekunder mellom hver gang nye styrker sendes til samlingspunktet
+  rallyMin: 12,              // minst så mange nye soldater før de marsjerer
+  rallyKeep: 6,              // så mange blir alltid igjen i hovedstaden
   capitalCap: 150,           // maks soldater som venter i hovedstaden
+  baseSupply: 30,            // forsyning: hvor mange soldater riket kan holde ...
+  capitalSupply: 30,         // ... pluss hver base (se BASES) og ekstra for hovedstaden
   siegeTime: 4,              // sekunder en jevn kamp om en rute varer
   siegeMinRate: 1.5,         // minste kamptempo (styrke per sekund)
   seaTier: 2,                // teknologinivå som låser opp sjøangrep
@@ -53,7 +56,10 @@ export const CONFIG = {
   startTroops: 20,
   neutralTown: [5, 9],       // nøytrale byer: mange forsvarere, men lav forsvarsfaktor
   neutralFort: [3, 6],       // nøytrale borger: få forsvarere, men sterke murer
-  surrenderShare: 0.75,      // eier du 75 % av landet, overgir fiendene seg
+  surrenderShare: 0.65,      // eier du 65 % av landet, overgir fiendene seg
+  siegeBreakTier: 2,         // fra nivået etter dette river kanoner murene ...
+  siegeBreakPerTier: 0.22,   // ... og fjerner så stor andel av mur- og terrengbonusen per nivå
+  aiMaxAttacks: 2,           // så mange angrep en AI kan starte per tenkerunde
   diffusionMaxGap: 2,        // ligger du mer enn 2 nivåer bak lederen, får du ingen spredning
 };
 
@@ -65,9 +71,16 @@ export const DIFFICULTY = {
 
 export const FACTIONS = [
   { name: 'Ditt rike',   color: '#3b82f6', dark: '#1e40af' },
-  { name: 'Ravnriket',   color: '#e0463a', dark: '#8f1d16' },
-  { name: 'Solkysten',   color: '#f0a020', dark: '#94600a' },
-  { name: 'Skogsfolket', color: '#2fa35a', dark: '#166534' },
+  { name: 'Ravnriket',   color: '#e0463a', dark: '#8f1d16', persona: 'warlord' },
+  { name: 'Solkysten',   color: '#f0a020', dark: '#94600a', persona: 'scholar' },
+  { name: 'Skogsfolket', color: '#2fa35a', dark: '#166534', persona: 'guardian' },
 ];
+
+// AI-personligheter: hvert rike spiller på sin egen måte
+export const PERSONAS = {
+  warlord:  { label: 'Krigersk',  icon: '🗡️', military: 0.68, margin: 1.15, reach: 5 },
+  scholar:  { label: 'Lærd',      icon: '📜', military: 0.42, margin: 1.45, reach: 3 },
+  guardian: { label: 'Forsiktig', icon: '🛡️', military: 0.55, margin: 1.6,  reach: 3 },
+};
 
 export const NEUTRAL = { name: 'Frie stammer', color: '#a8a29e', dark: '#57534e' };

@@ -23,6 +23,7 @@
     <div class="stat" id="stat-land" title="Andel av landet">🗺️ <b>0%</b></div>
     <div class="stat" id="stat-troops" title="Soldater">⚔️ <b>0</b></div>
     <div class="stat" id="stat-income" title="Inntekt per sekund">💰 <b>0</b></div>
+    <button id="btn-mute" class="icon-btn" aria-label="Lyd av/på">🔊</button>
     <button id="btn-pause" class="icon-btn" aria-label="Pause">⏸</button>
   </header>
 
@@ -94,16 +95,24 @@
       </svg>
       <h1>EMPIRE</h1>
       <p class="sub">Voks. Forsk. Erobre.</p>
+      <div id="rank" class="rank"></div>
       <ul class="howto">
+        <li>🎯 <b>Mål:</b> ta fiendenes hovedsteder ★. Faller en hovedstad, faller riket. Pass på din egen!</li>
         <li>🏰 Landet er delt i provinser. Ta <b>basen</b> i midten, så får du hele provinsen.</li>
         <li>👆 Trykk hvor som helst i en av <b class="blue">dine</b> provinser, så på målet. Eller dra.</li>
         <li>🏔️ Terrenget teller: sletter gir mest inntekt, men en <b>borg i fjellet</b> holdes med få soldater.</li>
-        <li>⚑ Nye soldater mønstres i hovedstaden ★. Sett et samlingspunkt, så marsjerer de dit selv.</li>
-        <li>⚖️ Glidebryteren velger hvor mye som går til <b>militær</b> og hvor mye til <b>teknologi</b>.</li>
-        <li>🛡️ Forsvareren har alltid fordel. Angrip med overmakt. Hærer som møtes på veien, kjemper.</li>
-        <li>⛵ Angrep over vann krever skip og koster dyrt.</li>
-        <li>🔬 Når andre finner ny teknologi, blir det billigere for deg å ta igjen, så lenge du ikke er altfor langt bak.</li>
       </ul>
+      <details class="more">
+        <summary>Flere regler</summary>
+        <ul class="howto">
+          <li>⚑ Nye soldater mønstres i hovedstaden ★. Sett et samlingspunkt, så marsjerer de dit selv.</li>
+          <li>⚖️ Glidebryteren velger <b>militær</b> eller <b>teknologi</b>. Flere baser gir plass til en større hær.</li>
+          <li>💥 Fra Krutt river kanonene murene, så borger og fjell beskytter mindre.</li>
+          <li>🛡️ Forsvareren har alltid fordel. Angrip med overmakt. Hærer som møtes på veien, kjemper.</li>
+          <li>⛵ Angrep over vann krever skip og koster dyrt.</li>
+          <li>🔬 Når andre finner ny teknologi, blir det billigere for deg å ta igjen, så lenge du ikke er altfor langt bak.</li>
+        </ul>
+      </details>
       <div class="diff" id="diff">
         <button data-d="easy">Lett</button>
         <button data-d="normal" class="on">Normal</button>
@@ -117,7 +126,9 @@
   <div id="end" class="overlay hidden">
     <div class="card">
       <h2 id="end-title">Seier!</h2>
+      <div id="end-stars" class="end-stars"></div>
       <p id="end-reason"></p>
+      <div id="end-rank" class="end-rank"></div>
       <div id="end-stats" class="end-stats"></div>
       <button id="btn-again" class="big">Spill igjen</button>
       <button id="btn-menu" class="pill">Meny</button>

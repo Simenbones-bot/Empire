@@ -244,3 +244,27 @@ h2 { margin: 0 0 6px; font-size: 32px; font-family: var(--title); font-weight: 9
 .info-stats div { background: rgba(0, 0, 0, 0.25); border-radius: 8px; padding: 2px 4px; text-align: center; white-space: nowrap; }
 .info-stats b { font-size: 13px; font-variant-numeric: tabular-nums; }
 .info-stats small { font-size: 10px; opacity: .6; }
+
+/* ---------- Rang, stjerner og flere regler ---------- */
+.rank { display: inline-flex; align-items: center; gap: 8px; margin: 0 auto 10px; padding: 5px 14px 5px 8px; border-radius: 999px;
+  background: rgba(0, 0, 0, 0.3); border: 1px solid rgba(243, 201, 105, 0.45); text-align: left; }
+.rank-icon { font-size: 22px; }
+.rank b { display: block; font-family: var(--title); color: var(--gold); font-size: 15px; letter-spacing: 1px; }
+.rank small { display: block; font-size: 11px; opacity: .7; }
+.diff button small { display: block; font-size: 11px; color: var(--gold); letter-spacing: 1px; margin-top: 1px; }
+.more { margin: -6px 0 12px; text-align: left; font-size: 13px; }
+.more summary { cursor: pointer; opacity: .75; text-align: center; padding: 4px; list-style: none; }
+.more summary::-webkit-details-marker { display: none; }
+.more summary::after { content: " ▾"; }
+.more[open] summary::after { content: " ▴"; }
+.more .howto { margin: 6px 0 0; }
+.end-stars { font-size: 40px; letter-spacing: 6px; margin: -4px 0 2px; }
+.end-stars span { color: rgba(255, 255, 255, 0.15); display: inline-block; }
+.end-stars span.on { color: var(--gold); text-shadow: 0 0 14px rgba(243, 201, 105, 0.8); animation: starIn .5s cubic-bezier(.2, 1.6, .4, 1) both; }
+@keyframes starIn { from { transform: scale(0) rotate(-90deg); opacity: 0; } }
+.end-rank { font-size: 13px; margin: 6px 0 0; }
+.end-rank small { display: block; opacity: .65; margin-top: 2px; }
+.promo { font-size: 16px; color: var(--gold); margin-bottom: 4px; animation: pop .5s cubic-bezier(.2, 1.4, .4, 1) .9s both; }
+.stat.full b { color: #fca5a5; }
+.cmp-p { font-size: 11px; }
+.st-off { color: rgba(255, 255, 255, 0.22); }

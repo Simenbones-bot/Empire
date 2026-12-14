@@ -3,12 +3,16 @@
 Et lett og mobilvennlig strategispill: voks, forsk og erobre.
 
 ## Kjernen
+- **Mål:** ta fiendenes hovedsteder. Faller en hovedstad, går hele riket i oppløsning (basene blir frie stammer). Faller din, har du tapt. Hovedstaden beholder alltid en liten vakt når du sender tropper.
 - Du vokser deg sterk og erobrer fienden.
 - Du velger selv hvor mye av inntekten som går til **militær** og hvor mye til **teknologi**.
 - Kartet er delt i **provinser**. Hver provins har én **base** (🏘️ by eller 🏯 borg). Tar du basen, får du hele provinsen.
 - Soldater står bare i baser eller marsjerer langs veiene mellom dem. Hærer som møtes på veien, kjemper et feltslag.
 - **Terreng** teller: 🌾 sletter gir mest inntekt men dårlig forsvar, 🌲 skog og ⛰️ høyland ligger midt imellom, 🏔️ fjell gir lite, men en borg i fjellet holdes med få soldater. Infokortet viser forsvar (×) og inntekt for hver base.
-- Større område gir mer ressurser.
+- Større område gir mer ressurser, og hver base gir **forsyning**: plass til flere soldater (⚔️ 45/104 i toppen).
+- Fra 💥 Krutt river kanonene murene: borger og fjell beskytter mindre jo høyere teknologi angriperen har.
+- Fiendene har ulike personligheter (🗡️ krigersk, 📜 lærd, 🛡️ forsiktig), blir dristigere utover i spillet og går gjerne sammen mot den som leder.
+- Seier gir 1–3 stjerner etter hvor fort du vant, og poengene gir rang fra Høvding til Legende.
 - Nye soldater mønstres i hovedstaden. Sett et ⚑ **samlingspunkt**, så marsjerer de dit av seg selv.
 - Beleiringer tar tid, og begge sider kan sende forsterkninger mens de pågår.
 - Forsvareren har alltid fordel, så angriperen taper flere soldater.
@@ -41,4 +45,5 @@ og åpne http://localhost:8000.
 - `js/game.js` – økonomi, teknologi, hærer og kamp
 - `js/ai.js` – fiende-AI
 - `js/render.js` – tegning på canvas
-- `js/main.js` – input, HUD og spill-løkke
+- `js/main.js` – input, HUD, veiledning, rang og spill-løkke
+- `js/sfx.js` – lydeffekter (WebAudio) og vibrasjon

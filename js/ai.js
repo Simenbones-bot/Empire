@@ -1,5 +1,5 @@
 // Enkel, men aggressiv AI som tenker i baser og provinser.
-import { CONFIG } from './config.js';
+import { CONFIG, PERSONAS } from './config.js';
 
 export class AI {
   constructor(game, factionId) {
@@ -7,6 +7,7 @@ export class AI {
     this.id = factionId;
     this.timer = Math.random() * game.diff.think;
     this.round = 0;
+    this.p = PERSONAS[game.factions[factionId].persona] || PERSONAS.warlord;
   }
 
   update(dt) {
@@ -48,6 +49,9 @@ export class AI {
     const enRoute = new Set(g.armies.filter(a => a.owner === this.id).map(a => g.dest(a)));
     for (const sg of g.sieges) if (sg.owner === this.id) enRoute.add(sg.tile);
     const options = [];
+    // Utover i spillet blir alle mer dristige, og lederen blir et felles mål
+    const boldness = Math.max(0.82, 1 - g.time / 1500 * 0.18);
+    const leader = g.factions.filter(x => x.alive).sort((a, b) => b.tiles - a.tiles)[0];
     for (const src of own) {
       const prev = g.search(src.id, this.id);
       for (const id of prev.keys()) {
@@ -55,32 +59,36 @@ export class AI {
         if (t.owner === this.id || enRoute.has(id)) continue;
         let legs = 0, sea = false, c = id;
         while (c !== src.id) { const p = prev.get(c); if (p.sea) sea = true; legs++; c = p.id; }
-        if (legs > CONFIG.aiMaxLegs) continue;
+        if (legs > this.p.reach) continue;
         const seaLast = prev.get(id).sea;
         const men = Math.floor(src.troops) - 1;
         const eff = sea ? Math.floor(men * CONFIG.seaSurvival[f.tier]) : men;
         const pv = g.previewBattle(eff, this.id, t, seaLast);
         if (!pv.win) continue;
         const margin = pv.att / Math.max(1, pv.def);
-        if (margin < 1.3) continue;
-        let value = g.provinceIncome(t) + (t.capital ? 4 : 0) + (t.owner === 0 ? 0.6 : 0);
+        if (margin < this.p.margin * boldness) continue;
+        let value = g.provinceIncome(t) + (t.capital ? 12 : 0) + (t.owner === 0 ? 0.6 : 0);
         if (t.owner < 0) value += 0.5; // billig ekspansjon
+        if (leader && t.owner === leader.id && leader.id !== this.id) value += 1.5;
         const cost = pv.def / g.power(this.id) + (sea ? 15 : 0);
         options.push({ src, t, sea, score: value / (cost + 3) * Math.min(margin, 2.5) / (1 + 0.3 * legs) });
       }
     }
     options.sort((a, b) => b.score - a.score);
     this.used = new Set();
+    let n = 0;
     for (const o of options) {
-      if (this.used.has(o.src.id)) continue;
+      if (this.used.has(o.src.id) || enRoute.has(o.t.id)) continue;
       this.used.add(o.src.id);
       // Send bare det som trengs (med margin), resten blir igjen
-      const need = o.t.troops * g.power(o.t.owner) * g.defenseFactor(o.t) / g.power(this.id) /
+      const need = o.t.troops * g.power(o.t.owner) * g.defenseFactor(o.t, this.id) / g.power(this.id) /
         (o.sea ? CONFIG.seaSurvival[f.tier] * CONFIG.seaLandingFactor : 1);
-      const share = Math.min(1, (need * 1.5 + 4) / Math.max(1, o.src.troops));
+      // Store slag: send minst det som trengs med margin, men gjerne mer når basen har mye
+      const share = Math.min(1, Math.max((need * 1.5 + 4) / Math.max(1, o.src.troops), o.src.troops > 40 ? 0.7 : 0));
       if (Math.floor(o.src.troops * share) < CONFIG.aiMinArmy && share < 1) continue;
       g.sendArmy(o.src.id, o.t.id, this.id, share);
-      break;
+      enRoute.add(o.t.id);
+      if (++n >= CONFIG.aiMaxAttacks) break;
     }
   }
 
