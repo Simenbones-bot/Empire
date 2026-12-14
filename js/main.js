@@ -1,0 +1,290 @@
+// Oppstart, input og brukergrensesnitt.
+import { TIERS, DIFFICULTY, CONFIG } from './config.js';
+import { Game } from './game.js';
+import { AI } from './ai.js';
+import { Renderer } from './render.js';
+
+const $ = id => document.getElementById(id);
+const canvas = $('map');
+const renderer = new Renderer(canvas);
+
+let game = null, ais = [], paused = false, speed = 1, share = 1;
+let difficulty = localStorage.getItem('empire.diff') || 'normal';
+const ui = { selected: null, reach: null, drag: null };
+let hintStep = 0;
+
+// ---------- Statistikk ----------
+const stats = JSON.parse(localStorage.getItem('empire.stats') || '{"played":0,"wins":0,"best":null}');
+function saveStats() { localStorage.setItem('empire.stats', JSON.stringify(stats)); }
+function showStats() {
+  const best = stats.best ? ` · Raskeste seier: ${fmtTime(stats.best)}` : '';
+  $('stats').textContent = stats.played ? `Seire: ${stats.wins} av ${stats.played}${best}` : '';
+}
+const fmtTime = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+
+// ---------- Start ----------
+function gridSize() {
+  const w = window.innerWidth, h = window.innerHeight - 230;
+  const s = Math.sqrt((w * h) / (120 * Math.sqrt(3) * 1.5));
+  const cols = Math.max(7, Math.min(18, Math.floor(w / (Math.sqrt(3) * s))));
+  const rows = Math.max(9, Math.min(18, Math.floor(h / (1.5 * s))));
+  return { cols, rows };
+}
+
+function startGame() {
+  const { cols, rows } = gridSize();
+  game = new Game({ cols, rows, seed: (Math.random() * 1e9) | 0, difficulty });
+  ais = game.factions.filter(f => f.ai).map(f => new AI(game, f.id));
+  ui.selected = null; ui.reach = null; ui.drag = null;
+  $('slider').value = 50; game.player.military = 0.5; updateSliderLabels();
+  paused = false; $('btn-pause').textContent = '⏸';
+  $('menu').classList.add('hidden'); $('end').classList.add('hidden');
+  $('toasts').innerHTML = '';
+  stats.played++; saveStats();
+  hintStep = localStorage.getItem('empire.tutorialDone') ? 99 : 0;
+  showHint();
+  buildRivals();
+  updateHud();
+  layout();
+}
+
+function layout() {
+  if (!game) return;
+  const top = $('tech').getBoundingClientRect().bottom + 4;
+  const bottom = window.innerHeight - $('hud-bottom').getBoundingClientRect().top;
+  renderer.layout(game, window.innerWidth, window.innerHeight, top, bottom);
+  document.documentElement.style.setProperty('--hud-bottom', (bottom + 4) + 'px');
+}
+window.addEventListener('resize', layout);
+
+// ---------- Hint for nye spillere ----------
+const HINTS = [
+  'Trykk på hovedstaden din ★ (blå), så på en grå nabo for å erobre den.',
+  'Bra! Fortsett å spre deg. Grå ruter er frie stammer og lette å ta.',
+  'Flytt glidebryteren for å velge militær eller teknologi.',
+];
+function showHint() {
+  const h = $('hint');
+  if (hintStep >= HINTS.length) { h.classList.add('hidden'); return; }
+  h.textContent = HINTS[hintStep]; h.classList.remove('hidden');
+}
+function advanceHint(step) {
+  if (hintStep === step) {
+    hintStep++; showHint();
+    if (hintStep >= HINTS.length) localStorage.setItem('empire.tutorialDone', '1');
+  }
+}
+
+// ---------- Input ----------
+function pos(e) { return { x: e.clientX, y: e.clientY }; }
+
+function computeReach(tile) {
+  return game.reachable(tile.id, 0);
+}
+
+function select(tile) {
+  ui.selected = tile;
+  ui.reach = tile ? computeReach(tile) : null;
+}
+
+// Forhåndsvisning av kamp mens man drar: «vinner» eller «taper»
+function preview(from, to) {
+  if (to.owner === 0) return null;
+  const route = game.findPath(from.id, to.id, 0);
+  if (!route) return { text: 'Ingen vei', win: false };
+  let men = share >= 1 ? Math.floor(from.troops) - 1 : Math.floor(from.troops * share);
+  const sea = route.sea[route.sea.length - 1];
+  if (route.sea.some(Boolean)) men = Math.floor(men * (CONFIG.seaSurvival[game.player.tier] ?? 0.7));
+  const pv = game.previewBattle(men, 0, to, sea);
+  return { text: pv.win ? '✓ Seier' : '✗ For svak', win: pv.win };
+}
+
+function trySend(from, to) {
+  const r = game.sendArmy(from.id, to.id, 0, share);
+  if (!r.ok) toast(r.reason, 'bad');
+  else {
+    if (r.sea) toast('⛵ Hæren seiler. Mange vil gå tapt på overfarten.', 'info');
+    advanceHint(0);
+  }
+  select(null);
+}
+
+canvas.addEventListener('pointerdown', e => {
+  if (!game || game.over) return;
+  const p = pos(e);
+  const t = renderer.tileAt(game, p.x, p.y);
+  ui.drag = { from: t && t.owner === 0 ? t : null, down: t, x: null, y: null, moved: false, sx: p.x, sy: p.y };
+  canvas.setPointerCapture(e.pointerId);
+});
+canvas.addEventListener('pointermove', e => {
+  if (!ui.drag) return;
+  const p = pos(e);
+  if (Math.hypot(p.x - ui.drag.sx, p.y - ui.drag.sy) > 12) ui.drag.moved = true;
+  if (ui.drag.moved && ui.drag.from) {
+    ui.drag.x = p.x; ui.drag.y = p.y;
+    const t = renderer.tileAt(game, p.x, p.y);
+    ui.drag.hover = t && t.land && t !== ui.drag.from ? t : null;
+    ui.drag.preview = ui.drag.hover ? preview(ui.drag.from, ui.drag.hover) : null;
+    if (ui.selected !== ui.drag.from) select(ui.drag.from);
+  }
+});
+canvas.addEventListener('pointerup', e => {
+  if (!ui.drag || !game) return;
+  const d = ui.drag; ui.drag = null;
+  const p = pos(e);
+  const t = renderer.tileAt(game, p.x, p.y);
+  if (d.moved && d.from) {
+    if (t && t.land && t !== d.from) trySend(d.from, t);
+    else select(null);
+    return;
+  }
+  if (!t || !t.land) { select(null); return; }
+  if (ui.selected && t !== ui.selected) {
+    if (t.owner === 0 && !ui.reach.has(t.id)) { select(t); return; }
+    trySend(ui.selected, t); return;
+  }
+  if (t.owner === 0) select(ui.selected === t ? null : t);
+  else select(null);
+});
+canvas.addEventListener('pointercancel', () => { ui.drag = null; });
+
+$('slider').addEventListener('input', () => {
+  if (game) game.player.military = 1 - $('slider').value / 100;
+  updateSliderLabels();
+  if (hintStep === 2) advanceHint(2);
+});
+function updateSliderLabels() {
+  const tec = +$('slider').value;
+  $('mil-pct').textContent = (100 - tec) + '%';
+  $('tec-pct').textContent = tec + '%';
+}
+$('btn-share').addEventListener('click', () => {
+  share = share === 1 ? 0.5 : 1;
+  $('btn-share').textContent = share === 1 ? 'Send: alle' : 'Send: halvparten';
+});
+$('btn-speed').addEventListener('click', () => {
+  speed = speed === 1 ? 2 : speed === 2 ? 3 : 1;
+  $('btn-speed').textContent = `Fart: ${speed}×`;
+});
+$('btn-pause').addEventListener('click', () => {
+  paused = !paused; $('btn-pause').textContent = paused ? '▶' : '⏸';
+});
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden && game && !game.over) { paused = true; $('btn-pause').textContent = '▶'; }
+});
+
+// Meny
+for (const b of $('diff').querySelectorAll('button')) {
+  b.classList.toggle('on', b.dataset.d === difficulty);
+  b.addEventListener('click', () => {
+    difficulty = b.dataset.d; localStorage.setItem('empire.diff', difficulty);
+    for (const o of $('diff').querySelectorAll('button')) o.classList.toggle('on', o === b);
+  });
+}
+$('btn-start').addEventListener('click', startGame);
+$('btn-again').addEventListener('click', startGame);
+$('btn-menu').addEventListener('click', () => { $('end').classList.add('hidden'); $('menu').classList.remove('hidden'); showStats(); });
+
+// ---------- Meldinger ----------
+let lastLossToast = 0;
+function toast(text, kind = 'info') {
+  const el = document.createElement('div');
+  el.className = 'toast ' + kind; el.textContent = text;
+  const box = $('toasts');
+  box.appendChild(el);
+  while (box.children.length > 2) box.firstChild.remove();
+  setTimeout(() => el.remove(), 3500);
+}
+function drainEvents() {
+  for (const ev of game.events) {
+    if (ev.text.includes('tok en av rutene dine')) {
+      if (game.time - lastLossToast < 6) continue;
+      lastLossToast = game.time;
+    }
+    toast(ev.text, ev.kind);
+  }
+  game.events.length = 0;
+}
+
+// ---------- HUD ----------
+function buildRivals() {
+  $('rivals').innerHTML = game.factions.map(f =>
+    `<div class="rival" id="rv-${f.id}" title="${f.name}"><span class="dot" style="background:${f.color}"></span><span class="rv-t"></span></div>`).join('');
+}
+let hudTimer = 0;
+function updateHud() {
+  const p = game.player;
+  $('stat-land').querySelector('b').textContent = Math.round(p.tiles / game.map.landCount * 100) + '%';
+  $('stat-troops').querySelector('b').textContent = Math.floor(p.troopTotal);
+  $('stat-income').querySelector('b').textContent = p.income.toFixed(1);
+  const T = TIERS[p.tier];
+  $('tech-icon').textContent = T.icon; $('tech-name').textContent = T.name;
+  if (p.tier < TIERS.length - 1) {
+    const cost = game.techCost(p);
+    const next = TIERS[p.tier + 1];
+    const rate = p.income * (1 - p.military);
+    const eta = rate > 0 ? Math.ceil((cost - p.research) / rate) : '∞';
+    $('tech-next').textContent = `→ ${next.icon} ${next.name} (${eta}s)`;
+    $('tech-bar').style.width = Math.min(100, p.research / cost * 100) + '%';
+    const d = game.diffusion(p);
+    $('tech-diff').classList.toggle('hidden', d <= 0);
+    $('tech-diff').textContent = `Spredning −${Math.round(d * 100)}%`;
+  } else {
+    $('tech-next').textContent = 'Høyeste nivå!'; $('tech-bar').style.width = '100%';
+    $('tech-diff').classList.add('hidden');
+  }
+  for (const f of game.factions) {
+    const el = $('rv-' + f.id);
+    el.classList.toggle('dead', !f.alive);
+    el.querySelector('.rv-t').textContent = `${f.id === 0 ? 'Du ' : ''}${TIERS[f.tier].icon} ${f.tiles}`;
+  }
+}
+
+function endGame() {
+  const o = game.over, p = game.player;
+  if (o.win) {
+    stats.wins++;
+    if (!stats.best || game.time < stats.best) stats.best = game.time;
+  }
+  saveStats();
+  $('end-title').textContent = o.win ? '🏆 Seier!' : '💀 Nederlag';
+  $('end-reason').textContent = o.reason;
+  $('end-stats').innerHTML = `
+    <div>Tid<b>${fmtTime(game.time)}</b></div>
+    <div>Størst rike<b>${p.peakTiles} ruter</b></div>
+    <div>Teknologi<b>${TIERS[p.tier].icon} ${TIERS[p.tier].name}</b></div>
+    <div>Fiender drept<b>${Math.round(p.kills)}</b></div>
+    <div>Egne tap<b>${Math.round(p.losses)}</b></div>
+    <div>Vanskelighet<b>${DIFFICULTY[game.difficulty].label}</b></div>`;
+  $('end').classList.remove('hidden');
+}
+
+// ---------- Løkke ----------
+let last = performance.now(), acc = 0;
+const STEP = 0.1;
+function frame(now) {
+  const dt = Math.min(0.25, (now - last) / 1000); last = now;
+  if (game) {
+    if (!paused && !game.over) {
+      acc += dt * speed;
+      while (acc >= STEP) {
+        acc -= STEP;
+        game.step(STEP);
+        for (const ai of ais) ai.update(STEP);
+        if (ui.selected && ui.selected.owner !== 0) select(null);
+        if (game.over) { endGame(); break; }
+      }
+      drainEvents();
+      if (hintStep === 1 && game.player.tiles >= 4) advanceHint(1);
+    }
+    hudTimer -= dt;
+    if (hudTimer <= 0) { hudTimer = 0.2; updateHud(); if (ui.selected) ui.reach = computeReach(ui.selected); }
+    renderer.draw(game, ui);
+  }
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+showStats();
+
+// For feilsøking i konsollen
+window.__empire = { get game() { return game; } };
