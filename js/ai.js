@@ -58,17 +58,18 @@ export class AI {
         const t = g.tiles[id];
         if (t.owner === this.id || enRoute.has(id)) continue;
         if (t.capital && g.time < g.diff.grace) continue;
+        if (t.owner === 0 && g.time < g.diff.playerGrace) continue;
         let legs = 0, sea = false, c = id;
         while (c !== src.id) { const p = prev.get(c); if (p.sea) sea = true; legs++; c = p.id; }
         if (legs > this.p.reach) continue;
         const seaLast = prev.get(id).sea;
-        const men = Math.floor(src.troops) - 1;
+        const men = Math.floor(this.spare(src));
         const eff = sea ? Math.floor(men * CONFIG.seaSurvival[f.tier]) : men;
         const pv = g.previewBattle(eff, this.id, t, seaLast);
         if (!pv.win) continue;
         const margin = pv.att / Math.max(1, pv.def);
         if (margin < this.p.margin * g.diff.margin * boldness) continue;
-        let value = g.provinceIncome(t) + (t.capital ? 12 : 0) + (t.owner === 0 ? 0.6 : 0);
+        let value = g.provinceIncome(t) + (t.capital ? 12 : 0) + (t.owner === 0 ? g.diff.playerBias : 0);
         if (t.owner < 0) value += 0.5; // billig ekspansjon
         if (leader && t.owner === leader.id && leader.id !== this.id && leader.ai) value += 1.5;
         const cost = pv.def / g.power(this.id) + (sea ? 15 : 0);
@@ -87,12 +88,19 @@ export class AI {
       const need = o.t.troops * g.power(o.t.owner) * g.defenseFactor(o.t, this.id) / g.power(this.id) /
         (o.sea ? CONFIG.seaSurvival[f.tier] * CONFIG.seaLandingFactor : 1);
       // Store slag: send minst det som trengs med margin, men gjerne mer når basen har mye
-      const share = Math.min(1, Math.max((need * 1.5 + 4) / Math.max(1, o.src.troops), o.src.troops > 40 ? 0.7 : 0));
+      const spare = this.spare(o.src);
+      const share = Math.min(spare / o.src.troops, Math.max((need * 1.5 + 4) / Math.max(1, o.src.troops), o.src.troops > 40 ? 0.7 : 0));
       if (Math.floor(o.src.troops * share) < CONFIG.aiMinArmy && share < 1) continue;
       g.sendArmy(o.src.id, o.t.id, this.id, share);
       enRoute.add(o.t.id);
       if (++n >= CONFIG.aiMaxAttacks) break;
     }
+  }
+
+  // Hvor mange basen kan avse: hovedstaden holder igjen en vakt etter personligheten
+  spare(b) {
+    const g = this.game;
+    return Math.max(0, b.capital ? b.troops - g.capitalKeep(g.factions[this.id]) : b.troops - 1);
   }
 
   // Felttog: velg ett mål (helst en fiendtlig hovedstad), samle hæren i en egen base ved siden av,
@@ -109,6 +117,7 @@ export class AI {
         const t = g.tiles[e.to];
         if (t.owner === this.id || t.owner < 0) continue;
         if (t.capital && g.time < g.diff.grace) continue;
+        if (t.owner === 0 && g.time < g.diff.playerGrace) continue;
         const def = t.troops * g.power(t.owner) * g.defenseFactor(t, this.id) / g.power(this.id);
         const value = (t.capital ? 6 : 1) * (g.provinceIncome(t) + 2);
         const score = value / (def + 10);
@@ -123,7 +132,7 @@ export class AI {
     // Store bakre styrker flyttes fram, maks to per runde
     const movers = mine.filter(t => t.troops >= CONFIG.aiReinforceMin && !this.used?.has(t.id) &&
       t !== stage && !front.includes(t)).sort((a, b) => b.troops - a.troops).slice(0, 2);
-    for (const t of movers) g.sendArmy(t.id, stage.id, this.id, t.capital ? 0.6 : 0.9);
+    for (const t of movers) g.sendArmy(t.id, stage.id, this.id, t.capital ? this.spare(t) / t.troops : 0.9);
     // Slå til fra oppsamlingsbasen når den er sterk nok
     if (best) {
       const pv = g.previewBattle(Math.floor(stage.troops) - 1, this.id, best.t);

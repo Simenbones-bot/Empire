@@ -2,9 +2,16 @@
 
 Et lett og mobilvennlig strategispill: voks, forsk og erobre.
 
+## Felttog og fri kamp
+- **Felttog:** 12 nivåer som lærer spillet bort litt etter litt: først én fredelig nabo, så flere og sterkere fiender, øyer som krever skip, fiender med teknologisk forsprang og til slutt vanskelige nivåer. Hvert nivå har et fast kart og gir 1–3 stjerner etter tiden. Nye nivåer låses opp når du vinner. Nivåene ligger i `js/levels.js` og er valgt ut med simuleringer, så vanskeligheten øker jevnt.
+- **Fri kamp:** tilfeldig kart mot tre fiender på Lett, Normal eller Vanskelig.
+- **Pause** (⏸) gir en meny med lyd, start på nytt og «Til menyen» (partiet lagres).
+
 ## Kjernen
-- **Mål:** ta fiendenes hovedsteder. Faller en hovedstad, underkaster hele riket seg erobreren (basene skifter side med halve garnisonen). Faller din, har du tapt. Hovedstaden beholder alltid 10 vakter når du sender tropper, og en beleiret hovedstad får inn færre nye soldater.
-- **Samlet angrep:** trykk på en fiendtlig base og velg «Alle naboer» for å angripe fra alle dine baser som grenser til den.
+- **Mål:** ta fiendenes hovedsteder. Tar du en hovedstad, underkaster hele riket seg deg (basene skifter side med halve garnisonen). Tar en fiende en annen fiendes hovedstad, gjør provinsene opprør og blir frie, så ingen AI vokser seg uslåelig. Faller din hovedstad, har du tapt. Hovedstaden beholder alltid en vakt (minst 10, eller en del av hele hæren), og en beleiret hovedstad får inn færre nye soldater.
+- **Mål-merker:** når du velger en base, får alle mål et merke: grønn ✓ betyr at angrepet vinner, rød ✗ 30 betyr at du trenger 30 soldater.
+- **Trusselvarsel:** fiendtlige hærer på vei mot dine baser vises med rød stiplet rute og ⚠ på målet. Trykk på basen og velg «Hent» for å samle forsvarere fra nabobasene.
+- **Samlet angrep:** trykk på en fiendtlig base og velg «Alle naboer» for å angripe fra alle dine baser som grenser til den. Trykk på en egen base for «Send: alle / ½», «⚑ Samle her» og «🛡️ Hent».
 - **Lagring:** partiet lagres automatisk i nettleseren, og menyen viser «Fortsett».
 - Du vokser deg sterk og erobrer fienden.
 - Du velger selv hvor mye av inntekten som går til **militær** og hvor mye til **teknologi**.
@@ -28,8 +35,8 @@ Et lett og mobilvennlig strategispill: voks, forsk og erobre.
 - Trykk hvor som helst i en av dine provinser, så på målet. Eller dra fra provins til provins.
 - Når du drar, viser spillet om angrepet vinner (og omtrent hvor mange som overlever), eller hvor mange som trengs.
 - Trykk på en fiendtlig eller nøytral base for å se hva den er verdt og hvor sterk den er.
-- «Send: alle / halvparten» velger hvor mange som sendes.
-- Du vinner når alle fiender er utslettet, eller når du eier 75 % av landet.
+- «Send: alle / ½» på infokortet velger hvor mange som sendes.
+- Du vinner når alle fiendenes hovedsteder er dine, eller når du eier 65 % av landet.
 
 ## Kjøre lokalt
 Ingen byggesteg. Start en enkel webserver i mappen, for eksempel:
@@ -44,7 +51,8 @@ og åpne http://localhost:8000.
 `netlify.toml` publiserer rotmappen direkte. Koble repoet til Netlify ("Add new site" → "Import from Git"), velg `main`, og la byggkommandoen stå tom.
 
 ## Struktur
-- `js/config.js` – alle tall for balansering (teknologinivåer, terreng, kamp, sjø)
+- `js/config.js` – alle tall for balansering (teknologinivåer, terreng, kamp, sjø, vanskelighetsgrader)
+- `js/levels.js` – nivåene i felttoget
 - `js/map.js` – generering av sekskantkart, terreng, baser, provinser og veier
 - `js/game.js` – økonomi, teknologi, hærer og kamp
 - `js/ai.js` – fiende-AI

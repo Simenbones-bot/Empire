@@ -643,6 +643,32 @@ export class Renderer {
       ctx.fillStyle = '#f3c969'; ctx.fillText('⚑', t.x - s * 0.72, t.y - s * 0.62);
     }
 
+    // Fiendtlige hærer på vei mot dine baser: rød stiplet rute og et varsel på målet
+    const threatened = new Map();
+    ctx.lineWidth = Math.max(1.5, s * 0.07); ctx.strokeStyle = 'rgba(248,113,113,0.75)';
+    ctx.setLineDash([s * 0.14, s * 0.2]); ctx.lineDashOffset = -rt * s * 0.8;
+    for (const a of game.armies) {
+      if (a.owner === 0) continue;
+      const dest = game.tiles[game.dest(a)];
+      if (dest.owner !== 0) continue;
+      threatened.set(dest.id, (threatened.get(dest.id) || 0) + a.men);
+      const p = game.tiles[a.path[a.seg]], q = game.tiles[a.path[a.seg + 1]];
+      if (!q) continue;
+      ctx.beginPath(); ctx.moveTo(p.x + (q.x - p.x) * a.t, p.y + (q.y - p.y) * a.t);
+      for (let i = a.seg + 1; i < a.path.length; i++) ctx.lineTo(game.tiles[a.path[i]].x, game.tiles[a.path[i]].y);
+      for (let l = a.leg + 1; l < a.route.length - 1; l++) {
+        for (const id of game.edge(a.route[l], a.route[l + 1]).tiles) ctx.lineTo(game.tiles[id].x, game.tiles[id].y);
+      }
+      ctx.stroke();
+    }
+    ctx.setLineDash([]);
+    for (const [id, men] of threatened) {
+      const t = game.tiles[id], pulse = 0.5 + 0.5 * Math.sin(rt * 7);
+      ctx.strokeStyle = `rgba(248,113,113,${0.5 + pulse * 0.5})`; ctx.lineWidth = 2 + pulse * 1.5;
+      ctx.beginPath(); ctx.arc(t.x, t.y, s * (0.92 + pulse * 0.08), 0, TAU); ctx.stroke();
+      drawChip(ctx, t.x + s * 0.72, t.y - s * 0.72, `⚠ ${Math.round(men)}`, '#dc2626', Math.max(9, s * 0.36));
+    }
+
     // Troppetall
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     const besieged = new Set(game.sieges.map(sg => sg.tile));
@@ -721,6 +747,15 @@ export class Renderer {
     }
 
     this.drawParticles(ctx);
+
+    // Merker på mulige mål: grønn ✓ = du vinner, rød ✗ N = du trenger N soldater
+    if (sel && ui.targets && !(ui.drag && ui.drag.hover)) {
+      const fs = Math.max(9, s * 0.38);
+      for (const tg of ui.targets) {
+        const t = tg.t;
+        drawChip(ctx, t.x, t.y - s * 0.95, tg.win ? '✓' : `✗ ${tg.need}`, tg.win ? '#16a34a' : '#b91c1c', fs);
+      }
+    }
 
     // Valgt rute
     if (sel) {
@@ -829,6 +864,17 @@ function drawBadge(ctx, x, y, n, fs, fill, edge, glow) {
   ctx.font = `800 ${Math.round(fs)}px system-ui, -apple-system, sans-serif`;
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   ctx.fillStyle = '#fff';
+  ctx.fillText(text, x, y + fs * 0.06);
+}
+
+// Lite merke med tekst (mål-merker og varsler)
+function drawChip(ctx, x, y, text, fill, fs) {
+  ctx.font = `900 ${Math.round(fs)}px system-ui, -apple-system, sans-serif`;
+  const w = Math.max(fs * 1.5, ctx.measureText(text).width + fs * 0.9), h = fs * 1.35;
+  ctx.fillStyle = 'rgba(0,0,0,0.35)'; roundRect(ctx, x - w / 2, y - h / 2 + fs * 0.12, w, h, h / 2); ctx.fill();
+  ctx.fillStyle = fill; roundRect(ctx, x - w / 2, y - h / 2, w, h, h / 2); ctx.fill();
+  ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.5; ctx.stroke();
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#fff';
   ctx.fillText(text, x, y + fs * 0.06);
 }
 

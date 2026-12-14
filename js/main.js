@@ -4,6 +4,7 @@ import { Game } from './game.js';
 import { AI } from './ai.js';
 import { Renderer } from './render.js';
 import { play, isMuted, setMuted, unlock } from './sfx.js';
+import { LEVELS, levelSetup } from './levels.js';
 
 const $ = id => document.getElementById(id);
 const canvas = $('map');
@@ -15,9 +16,10 @@ const demoUi = { selected: null, reach: null, drag: null, inspect: null };
 let difficulty = localStorage.getItem('empire.diff') || 'normal';
 const ui = { selected: null, reach: null, drag: null, inspect: null };
 let hintStep = 0;
+let menuTab = localStorage.getItem('empire.tab') || 'levels';
 
 // ---------- Statistikk ----------
-const stats = Object.assign({ played: 0, wins: 0, best: null, points: 0, streak: 0, bestStreak: 0, stars: {} },
+const stats = Object.assign({ played: 0, wins: 0, best: null, points: 0, streak: 0, bestStreak: 0, stars: {}, levels: {} },
   JSON.parse(localStorage.getItem('empire.stats') || '{}'));
 function saveStats() { localStorage.setItem('empire.stats', JSON.stringify(stats)); }
 
@@ -34,19 +36,44 @@ const STAR_TIMES = [14 * 60, 8 * 60];   // under 14 min = ★★, under 8 min = 
 function rankOf(points) { let r = RANKS[0]; for (const x of RANKS) if (points >= x.at) r = x; return r; }
 function nextRank(points) { return RANKS.find(x => x.at > points); }
 function starsFor(time) { return 1 + STAR_TIMES.filter(s => time <= s).length; }
+// Nivåer: tre stjerner under par-tiden, to under 1,6 × par
+function levelStars(i, time) { const par = LEVELS[i].par; return time <= par ? 3 : time <= par * 1.6 ? 2 : 1; }
+const unlockedLevel = () => Math.min(LEVELS.length - 1, LEVELS.findIndex((_, i) => !stats.levels[i]) < 0 ? LEVELS.length - 1 : LEVELS.findIndex((_, i) => !stats.levels[i]));
+let selectedLevel = unlockedLevel();
 const starStr = n => `<span class="st-on">${'★'.repeat(n)}</span><span class="st-off">${'★'.repeat(3 - n)}</span>`;
 
 function showStats() {
   const r = rankOf(stats.points), n = nextRank(stats.points);
   $('rank').innerHTML = `<span class="rank-icon">${r.icon}</span><span><b>${r.name}</b><small>${n ? `${n.at - stats.points} poeng til ${n.name}` : 'Høyeste rang!'}</small></span>`;
-  const best = stats.best ? ` · Raskeste: ${fmtTime(stats.best)}` : '';
-  const streak = stats.streak > 1 ? ` · 🔥 ${stats.streak} på rad` : '';
-  $('stats').textContent = stats.played ? `Seire: ${stats.wins} av ${stats.played}${best}${streak}` : 'Ta alle fiendenes hovedsteder for å vinne.';
+  const total = Object.values(stats.levels).reduce((a, b) => a + b, 0);
+  const streak = stats.streak > 1 ? ` · 🔥 ${stats.streak} seire på rad` : '';
+  $('stats').textContent = stats.played ? `★ ${total} av ${LEVELS.length * 3} i felttoget · Seire: ${stats.wins} av ${stats.played}${streak}` : '';
   for (const b of $('diff').querySelectorAll('button')) {
     const st = stats.stars[b.dataset.d] || 0;
     b.innerHTML = `${DIFFICULTY[b.dataset.d].label}<small>${starStr(st)}</small>`;
   }
+  // Nivåkartet: åpne nivåer kan velges, låste vises med hengelås
+  const open = unlockedLevel();
+  $('levels').innerHTML = LEVELS.map((L, i) => {
+    const st = stats.levels[i] || 0, locked = i > open;
+    return `<button class="lv${locked ? ' locked' : ''}${i === selectedLevel ? ' on' : ''}${st ? ' done' : ''}" data-i="${i}" ${locked ? 'disabled' : ''}>
+      <span class="lv-n">${locked ? '🔒' : i + 1}</span><span class="lv-i">${locked ? '' : L.icon}</span><small>${locked ? '' : starStr(st)}</small></button>`;
+  }).join('');
+  for (const el of $('levels').querySelectorAll('.lv:not(.locked)')) el.addEventListener('click', () => { selectedLevel = +el.dataset.i; play('tap'); showStats(); });
+  setTab(menuTab);
 }
+function setTab(tab) {
+  menuTab = tab; localStorage.setItem('empire.tab', tab);
+  $('tab-levels').classList.toggle('on', tab === 'levels'); $('tab-free').classList.toggle('on', tab === 'free');
+  $('pane-levels').classList.toggle('hidden', tab !== 'levels'); $('pane-free').classList.toggle('hidden', tab !== 'free');
+  const L = LEVELS[selectedLevel];
+  if (tab === 'levels') {
+    $('btn-level').innerHTML = `▶ Nivå ${selectedLevel + 1}<small>${L.icon} ${L.name}</small>`;
+    $('level-goal').innerHTML = `<b>${L.name}</b> · ${DIFFICULTY[L.diff].label}<br>${L.goal}`;
+  } else $('btn-level').innerHTML = `▶ Fri kamp<small>${DIFFICULTY[difficulty].label} · tilfeldig kart</small>`;
+}
+$('tab-levels').addEventListener('click', () => setTab('levels'));
+$('tab-free').addEventListener('click', () => setTab('free'));
 const fmtTime = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 
 // ---------- Start ----------
@@ -68,12 +95,16 @@ function startDemo() {
   layout();
 }
 
-function startGame(saved = null) {
+// saved = et lagret parti, level = nivånummer (null = fri kamp)
+function startGame(saved = null, level = null) {
   demo = null; demoAis = [];
   document.body.classList.remove('in-menu');
   if (saved) {
     game = saved;
-    difficulty = game.difficulty;
+    if (game.level == null) difficulty = game.difficulty;
+  } else if (level != null) {
+    game = new Game(levelSetup(level));
+    stats.played++; saveStats();
   } else {
     const { cols, rows } = gridSize();
     game = new Game({ cols, rows, seed: (Math.random() * 1e9) | 0, difficulty });
@@ -83,12 +114,15 @@ function startGame(saved = null) {
   ui.selected = null; ui.reach = null; ui.drag = null; ui.inspect = null;
   showInfo();
   $('slider').value = Math.round((1 - game.player.military) * 100); updateSliderLabels();
-  paused = false; $('btn-pause').textContent = '⏸';
+  paused = false; $('pause').classList.add('hidden'); document.body.classList.remove('paused');
   $('menu').classList.add('hidden'); $('end').classList.add('hidden');
   $('toasts').innerHTML = '';
   unlock();
   lastTier = game.player.tier;
   hintStep = localStorage.getItem('empire.tutorialDone') || saved ? 99 : 0;
+  if (game.level === 0 && !saved && game.time === 0) hintStep = 0;   // første nivå viser alltid veiledningen
+  goalUntil = 0;
+  if (hintStep >= HINTS.length && game.level != null && !saved) goalUntil = performance.now() + 7000;
   showHint();
   buildRivals();
   setCompare(compareOpen);
@@ -112,7 +146,8 @@ function showContinue() {
   const btn = $('btn-continue');
   if (!s || s.v !== 1) { btn.classList.add('hidden'); return; }
   const mine = s.bases.filter(b => b[0] === 0).length;
-  btn.innerHTML = `Fortsett <small>${fmtTime(s.time)} · ${mine} baser · ${DIFFICULTY[s.setup.difficulty].label}</small>`;
+  const what = s.setup.level != null ? `Nivå ${s.setup.level + 1}` : DIFFICULTY[s.setup.difficulty].label;
+  btn.innerHTML = `Fortsett <small>${what} · ${fmtTime(s.time)} · ${mine} baser</small>`;
   btn.classList.remove('hidden');
 }
 setInterval(() => { if (game && !paused) saveGame(); }, 5000);
@@ -133,14 +168,34 @@ window.addEventListener('resize', layout);
 
 // ---------- Hint for nye spillere ----------
 const HINTS = [
-  'Trykk på hovedstaden din ★, så på en grå nabobase for å erobre provinsen.',
+  'Trykk på hovedstaden din ★ for å velge den.',
   'Trykk på den nye basen og velg ⚑ Samle her. Da går nye soldater dit av seg selv.',
-  'Flytt glidebryteren for å velge militær eller teknologi.',
+  'Dra glidebryteren: mot ⚔️ gir flere soldater, mot 🔬 sterkere soldater.',
 ];
+let goalUntil = 0;   // nivåets mål vises øverst de første sekundene
 function showHint() {
   const h = $('hint');
-  if (hintStep >= HINTS.length) { h.classList.add('hidden'); return; }
-  h.textContent = HINTS[hintStep]; h.classList.remove('hidden');
+  if (!game || game.over) { h.classList.add('hidden'); return; }
+  if (hintStep >= HINTS.length) {
+    if (game && game.level != null && performance.now() < goalUntil) {
+      const L = LEVELS[game.level];
+      h.innerHTML = `<b>${L.icon} Nivå ${game.level + 1}: ${L.name}</b><br>${L.goal}`;
+      h.classList.remove('hidden'); return;
+    }
+    h.classList.add('hidden'); return;
+  }
+  if (hintStep === 1 && game && game.player.bases < 2) { h.classList.add('hidden'); return; }
+  let text = HINTS[hintStep];
+  if (hintStep === 0 && game && ui.selected) text = 'Trykk på et mål med grønn ✓. Grønn betyr at du vinner, rød viser hvor mange du trenger.';
+  if (h.textContent !== text) h.textContent = text;
+  h.classList.remove('hidden');
+}
+// Veiledningen legger seg på motsatt side av det den peker på, så den aldri dekker målet
+function placeHint() {
+  if (!game) return;
+  const cap = game.capitalOf(game.player);
+  const focus = ui.guide || ui.selected || cap;
+  $('hint').classList.toggle('top', !!focus && focus.y > window.innerHeight * 0.5);
 }
 function advanceHint(step) {
   if (hintStep === step) {
@@ -188,12 +243,27 @@ function select(base) {
   ui.selected = base;
   ui.reach = base ? computeReach(base) : null;
   ui.inspect = base;
+  computeTargets();
   showInfo();
 }
 
 function inspect(base) {
-  ui.selected = null; ui.reach = null; ui.inspect = base;
+  ui.selected = null; ui.reach = null; ui.inspect = base; ui.targets = null;
   showInfo();
+}
+
+// Merker på alle mål man kan nå fra valgt base: ✓ = vinner, ✗ N = trenger N soldater
+function computeTargets() {
+  ui.targets = null;
+  if (!ui.selected || !ui.reach) return;
+  const out = [];
+  for (const id of ui.reach) {
+    const t = game.tiles[id];
+    if (t.owner === 0 || t === ui.selected) continue;
+    const pv = preview(ui.selected, t);
+    if (pv) out.push({ t, win: pv.win, need: pv.need, left: pv.left });
+  }
+  ui.targets = out;
 }
 
 // Forhåndsvisning av kamp mens man drar: viser om man vinner, og hvor mange som trengs
@@ -204,8 +274,9 @@ function preview(from, to) {
   let men = Math.min(Math.floor(from.troops) - (from.capital ? CONFIG.capitalGuard : 1), share >= 1 ? Infinity : Math.floor(from.troops * share));
   const surv = r.sea ? (CONFIG.seaSurvival[game.player.tier] ?? 0.7) : 1;
   const pv = game.previewBattle(Math.floor(men * surv), 0, to, r.lastSea);
-  if (pv.win) return { text: `✓ Seier · ~${pv.left} igjen`, win: true };
-  return { text: `✗ Trenger ${Math.ceil(pv.need / surv)}`, win: false };
+  const need = Math.ceil(pv.need / surv);
+  if (pv.win) return { text: `✓ Seier · ~${pv.left} igjen`, win: true, left: pv.left, need };
+  return { text: `✗ Trenger ${need}`, win: false, need };
 }
 
 function trySend(from, to) {
@@ -234,24 +305,29 @@ function showInfo() {
   $('info-def').textContent = defenseText(b);
   $('info-inc').textContent = '+' + game.provinceIncome(b).toFixed(1);
   $('info-men').textContent = Math.floor(b.troops);
-  // Samlet angrep: alle dine baser som grenser til målet, sender det de kan
-  const all = $('btn-all'), helpers = nearbyHelpers(b);
-  all.classList.toggle('hidden', !helpers.length);
-  if (helpers.length && own) {
-    const men = helpers.reduce((s, h) => s + h.men, 0);
-    all.textContent = `🛡️ Hent ${men}`;
-    all.classList.remove('win', 'lose');
-  } else if (helpers.length) {
-    const men = helpers.reduce((s, h) => s + h.men, 0);
+  // Egen base: knapper for å sende, samle og hente. Fiendtlig base: tall og samlet angrep.
+  $('info-stats').classList.toggle('hidden', own);
+  $('info-actions').classList.toggle('hidden', !own);
+  const helpers = nearbyHelpers(b), men = helpers.reduce((s, h) => s + h.men, 0);
+  const all = $('btn-all');
+  all.classList.toggle('hidden', own || !helpers.length);
+  if (!own && helpers.length) {
     const pv = game.previewBattle(men, 0, b);
     all.textContent = pv.win ? `⚔️ Alle naboer: ${men} ✓` : `⚔️ Alle naboer: ${men}/${pv.need}`;
     all.classList.toggle('win', pv.win); all.classList.toggle('lose', !pv.win);
   }
-  const rally = $('btn-rally');
-  rally.classList.toggle('hidden', !own || b.capital);
-  const isRally = game.player.rally === b.id;
-  rally.textContent = isRally ? '⚑ Samles her ✓' : '⚑ Samle her';
-  rally.classList.toggle('on', isRally);
+  if (own) {
+    $('info-sub').textContent = `${B.icon} ${kind} i ${T.name.toLowerCase()} · 🛡️ ${defenseText(b)} · 💰 +${game.provinceIncome(b).toFixed(1)}`;
+    const hent = $('btn-hent');
+    hent.textContent = helpers.length ? `🛡️ Hent ${men}` : '🛡️ Hent';
+    hent.disabled = !helpers.length;
+    const rally = $('btn-rally');
+    rally.classList.toggle('hidden', b.capital);
+    const isRally = game.player.rally === b.id;
+    rally.textContent = isRally ? '⚑ Samles her ✓' : '⚑ Samle her';
+    rally.classList.toggle('on', isRally);
+    $('btn-share').textContent = share === 1 ? 'Send: alle' : 'Send: ½';
+  }
 }
 // Dine baser som har vei rett til målet (én etappe), og hvor mange hver kan sende
 function nearbyHelpers(target) {
@@ -271,8 +347,16 @@ $('btn-all').addEventListener('click', () => {
   if (!game || !b) return;
   let n = 0;
   for (const h of nearbyHelpers(b)) if (game.sendArmy(h.src.id, b.id, 0, 1).ok) n++;
-  if (n && b.owner === 0) { play('rally'); toast(`🛡️ Forsterkninger fra ${n} baser er på vei til ${b.base.name}.`, 'good'); }
-  else if (n) { play('send'); toast(`⚔️ ${n} ${n === 1 ? 'hær marsjerer' : 'hærer marsjerer'} mot ${b.base.name}.`, 'info'); advanceHint(0); }
+  if (n) { play('send'); toast(`⚔️ ${n} ${n === 1 ? 'hær marsjerer' : 'hærer marsjerer'} mot ${b.base.name}.`, 'info'); advanceHint(0); }
+  showInfo();
+});
+// Hent: alle nabobasene sender soldatene sine hit (forsvar eller oppsamling før et angrep)
+$('btn-hent').addEventListener('click', () => {
+  const b = ui.inspect;
+  if (!game || !b || b.owner !== 0) return;
+  let n = 0;
+  for (const h of nearbyHelpers(b)) if (game.sendArmy(h.src.id, b.id, 0, 1).ok) n++;
+  if (n) { play('rally'); toast(`🛡️ Soldater fra ${n} ${n === 1 ? 'base' : 'baser'} er på vei til ${b.base.name}.`, 'good'); }
   showInfo();
 });
 $('btn-rally').addEventListener('click', () => {
@@ -334,22 +418,47 @@ function updateSliderLabels() {
 }
 $('btn-share').addEventListener('click', () => {
   share = share === 1 ? 0.5 : 1;
-  $('btn-share').textContent = share === 1 ? 'Send: alle' : 'Send: halvparten';
+  $('btn-share').textContent = share === 1 ? 'Send: alle' : 'Send: ½';
+  toast(share === 1 ? 'Du sender alle soldatene i basen.' : 'Du sender halvparten av soldatene.');
+  computeTargets();
 });
 $('btn-speed').addEventListener('click', () => {
   speed = speed === 1 ? 2 : speed === 2 ? 3 : 1;
-  $('btn-speed').textContent = `Fart: ${speed}×`;
+  $('btn-speed').textContent = `${speed}×`;
+  $('btn-speed').classList.toggle('on', speed > 1);
 });
-$('btn-pause').addEventListener('click', () => {
-  paused = !paused; $('btn-pause').textContent = paused ? '▶' : '⏸';
-});
-$('btn-mute').textContent = isMuted() ? '🔇' : '🔊';
+// Pause med meny: fortsett, lyd, start på nytt eller gå til menyen (partiet lagres)
+function setPaused(p) {
+  if (!game || game.over) return;
+  paused = p;
+  $('pause').classList.toggle('hidden', !p);
+  document.body.classList.toggle('paused', p);
+  if (p) {
+    saveGame();
+    const L = game.level != null ? LEVELS[game.level] : null;
+    $('pause-goal').innerHTML = L ? `<b>${L.icon} Nivå ${game.level + 1}: ${L.name}</b><br>${L.goal}` :
+      `Fri kamp · ${DIFFICULTY[game.difficulty].label} · ${fmtTime(game.time)}`;
+  }
+}
+$('btn-pause').addEventListener('click', () => setPaused(!paused));
+$('btn-resume').addEventListener('click', () => setPaused(false));
+function muteLabel() { $('btn-mute').textContent = isMuted() ? '🔇 Lyd av' : '🔊 Lyd på'; }
+muteLabel();
 $('btn-mute').addEventListener('click', () => {
-  setMuted(!isMuted()); $('btn-mute').textContent = isMuted() ? '🔇' : '🔊';
+  setMuted(!isMuted()); muteLabel();
   if (!isMuted()) { unlock(); play('tap'); }
 });
+$('btn-restart').addEventListener('click', () => {
+  $('pause').classList.add('hidden');
+  startGame(null, game.level);
+});
+$('btn-quit').addEventListener('click', () => {
+  saveGame();
+  $('pause').classList.add('hidden');
+  toMenu();
+});
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden && game && !game.over) { paused = true; $('btn-pause').textContent = '▶'; saveGame(); }
+  if (document.hidden && game && !game.over) { setPaused(true); saveGame(); }
 });
 
 // Meny
@@ -358,18 +467,23 @@ for (const b of $('diff').querySelectorAll('button')) {
   b.addEventListener('click', () => {
     difficulty = b.dataset.d; localStorage.setItem('empire.diff', difficulty);
     for (const o of $('diff').querySelectorAll('button')) o.classList.toggle('on', o === b);
+    setTab('free');
   });
 }
-$('btn-start').addEventListener('click', () => startGame());
-$('btn-again').addEventListener('click', () => startGame());
+$('btn-level').addEventListener('click', () => startGame(null, menuTab === 'levels' ? selectedLevel : null));
+$('btn-again').addEventListener('click', () => startGame(null, game ? game.level : null));
+$('btn-next').addEventListener('click', () => { selectedLevel = Math.min(LEVELS.length - 1, game.level + 1); startGame(null, selectedLevel); });
 $('btn-continue').addEventListener('click', () => {
   const g = Game.load(loadSaved());
   if (g) startGame(g); else { localStorage.removeItem(SAVE_KEY); showContinue(); }
 });
-$('btn-menu').addEventListener('click', () => {
-  $('end').classList.add('hidden'); $('menu').classList.remove('hidden'); showStats(); showContinue();
-  game = null; startDemo();
-});
+function toMenu() {
+  $('end').classList.add('hidden'); $('menu').classList.remove('hidden');
+  game = null; paused = false; document.body.classList.remove('paused');
+  selectedLevel = unlockedLevel();
+  showStats(); showContinue(); startDemo();
+}
+$('btn-menu').addEventListener('click', toMenu);
 
 // ---------- Meldinger ----------
 let lastLossToast = 0, lastTier = 0;
@@ -548,16 +662,26 @@ function updateHud() {
 
 function endGame() {
   localStorage.removeItem(SAVE_KEY);
-  const o = game.over, p = game.player;
+  const o = game.over, p = game.player, lv = game.level;
+  const L = lv != null ? LEVELS[lv] : null;
   const before = rankOf(stats.points);
-  let stars = 0, gained = 0;
+  let stars = 0, gained = 0, unlocked = false;
   if (o.win) {
     stats.wins++; stats.streak++; stats.bestStreak = Math.max(stats.bestStreak, stats.streak);
     if (!stats.best || game.time < stats.best) stats.best = game.time;
-    stars = starsFor(game.time);
-    gained = stars * DIFF_MULT[game.difficulty];
+    if (L) {
+      // Nivå: poeng bare for nye stjerner, så det lønner seg å spille om for tre
+      stars = levelStars(lv, game.time);
+      const prev = stats.levels[lv] || 0;
+      unlocked = !prev && lv + 1 < LEVELS.length;
+      gained = Math.max(0, stars - prev) * DIFF_MULT[L.diff];
+      stats.levels[lv] = Math.max(prev, stars);
+    } else {
+      stars = starsFor(game.time);
+      gained = stars * DIFF_MULT[game.difficulty];
+      stats.stars[game.difficulty] = Math.max(stats.stars[game.difficulty] || 0, stars);
+    }
     stats.points += gained;
-    stats.stars[game.difficulty] = Math.max(stats.stars[game.difficulty] || 0, stars);
     play('big');
   } else {
     stats.streak = 0;
@@ -565,21 +689,38 @@ function endGame() {
   }
   saveStats();
   const after = rankOf(stats.points), next = nextRank(stats.points);
+  $('end-level').innerHTML = L ? `${L.icon} Nivå ${lv + 1} · ${L.name}` : `Fri kamp · ${DIFFICULTY[game.difficulty].label}`;
   $('end-title').textContent = o.win ? '🏆 Seier!' : '💀 Nederlag';
   $('end-stars').innerHTML = o.win ? [0, 1, 2].map(i => `<span class="${i < stars ? 'on' : ''}" style="animation-delay:${0.3 + i * 0.25}s">★</span>`).join('') : '';
   $('end-reason').textContent = o.reason;
   const promo = after !== before ? `<div class="promo">${after.icon} Ny rang: <b>${after.name}</b>!</div>` : '';
-  const starHint = o.win && stars < 3 ? `Vinn på under ${fmtTime(STAR_TIMES[stars - 1])} for ${stars + 1} stjerner.` : '';
-  $('end-rank').innerHTML = `${promo}<div>${o.win ? `+${gained} poeng · ` : ''}${after.icon} ${after.name}${next ? ` · ${next.at - stats.points} til ${next.name}` : ''}</div><small>${starHint}</small>`;
+  const limits = L ? [L.par * 1.6, L.par] : STAR_TIMES;
+  let tip = '';
+  if (o.win && stars < 3) tip = `Vinn på under ${fmtTime(limits[stars - 1])} for ${stars + 1} stjerner.`;
+  else if (!o.win) tip = lossTip();
+  if (unlocked) tip = `🔓 Nivå ${lv + 2} er låst opp: ${LEVELS[lv + 1].icon} ${LEVELS[lv + 1].name}`;
+  $('end-rank').innerHTML = `${promo}<div>${gained ? `+${gained} poeng · ` : ''}${after.icon} ${after.name}${next ? ` · ${next.at - stats.points} til ${next.name}` : ''}</div><small>${tip}</small>`;
   $('end-stats').innerHTML = `
     <div>Tid<b>${fmtTime(game.time)}</b></div>
-    <div>Størst rike<b>${Math.round(p.peakTiles / game.map.landCount * 100)} % av landet</b></div>
+    <div>Størst rike<b>${Math.round(p.peakTiles / game.map.landCount * 100)} %</b></div>
     <div>Teknologi<b>${TIERS[p.tier].icon} ${TIERS[p.tier].name}</b></div>
-    <div>Fiender drept<b>${Math.round(p.kills)}</b></div>
-    <div>Egne tap<b>${Math.round(p.losses)}</b></div>
-    <div>Vanskelighet<b>${DIFFICULTY[game.difficulty].label}</b></div>`;
+    <div>Drept / tapt<b>${Math.round(p.kills)} / ${Math.round(p.losses)}</b></div>`;
+  const hasNext = L && o.win && lv + 1 < LEVELS.length;
+  $('btn-next').classList.toggle('hidden', !hasNext);
+  $('btn-again').textContent = o.win ? (L ? 'Spill nivået igjen' : 'Spill igjen') : 'Prøv igjen';
+  $('btn-again').classList.toggle('alt', !!hasNext);
   $('end').classList.remove('hidden');
   $('hint').classList.add('hidden'); $('toasts').innerHTML = '';
+}
+
+// Et kort råd etter tap, ut fra hvordan partiet gikk
+function lossTip() {
+  const p = game.player;
+  const top = game.factions.filter(f => f.ai && f.alive).sort((a, b) => b.tier - a.tier)[0];
+  if (top && top.tier - p.tier >= 2) return '💡 Fienden lå langt foran i teknologi. Prøv mer 🔬 tidlig.';
+  if (p.peakTiles / game.map.landCount < 0.2) return '💡 Ta de grå basene tidlig: flere provinser gir mer inntekt og større hær.';
+  if (p.military > 0.7) return '💡 Mye militær gir mange, men svake soldater. Litt mer 🔬 gjør hver soldat sterkere.';
+  return '💡 Bruk «Hent» på en truet base for å samle forsvarere fra naboene.';
 }
 
 // ---------- Løkke ----------
@@ -600,12 +741,11 @@ function frame(now) {
       drainEvents();
       // Samlingspunkt-hintet vises bare når man har en base å samle i, og forsvinner av seg selv etter en stund
       if (hintStep === 1) {
-        $('hint').classList.toggle('hidden', game.player.bases < 2);
         if (game.time > 120) advanceHint(1);
       }
     }
     hudTimer -= dt;
-    if (hudTimer <= 0) { hudTimer = 0.2; updateHud(); showInfo(); updateGuide(); if (ui.selected) ui.reach = computeReach(ui.selected); }
+    if (hudTimer <= 0) { hudTimer = 0.2; updateHud(); showInfo(); updateGuide(); showHint(); placeHint(); if (ui.selected) { ui.reach = computeReach(ui.selected); computeTargets(); } }
     updateShake(dt);
     renderer.draw(game, ui);
   } else if (demo) {

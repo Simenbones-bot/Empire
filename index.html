@@ -22,10 +22,10 @@
 
   <header id="hud-top" class="hud">
     <div class="stat" id="stat-land" title="Andel av landet">🗺️ <b>0%</b></div>
-    <div class="stat" id="stat-troops" title="Soldater">⚔️ <b>0</b></div>
+    <div class="stat" id="stat-troops" title="Soldater / forsyning">⚔️ <b>0</b></div>
     <div class="stat" id="stat-income" title="Inntekt per sekund">💰 <b>0</b></div>
-    <button id="btn-mute" class="icon-btn" aria-label="Lyd av/på">🔊</button>
-    <button id="btn-pause" class="icon-btn" aria-label="Pause">⏸</button>
+    <button id="btn-speed" class="icon-btn speed" aria-label="Spillfart">1×</button>
+    <button id="btn-pause" class="icon-btn" aria-label="Pause og meny">⏸</button>
   </header>
 
   <div id="tech" class="hud">
@@ -58,15 +58,17 @@
             <div id="info-title"></div>
             <div id="info-sub"></div>
           </div>
-          <div class="info-btns">
-            <button id="btn-rally" class="pill hidden">⚑ Samle her</button>
-            <button id="btn-all" class="pill hidden">⚔️ Alle naboer</button>
-          </div>
+          <button id="btn-all" class="pill hidden">⚔️ Alle naboer</button>
         </div>
-        <div class="info-stats">
+        <div class="info-stats" id="info-stats">
           <div title="Forsvarsfaktor: hvor mye sterkere hver forsvarer er">🛡️ <b id="info-def"></b> <small>forsvar</small></div>
           <div title="Inntekt fra provinsen per sekund">💰 <b id="info-inc"></b> <small>inntekt</small></div>
           <div title="Soldater i basen">⚔️ <b id="info-men"></b> <small>menn</small></div>
+        </div>
+        <div class="info-actions hidden" id="info-actions">
+          <button id="btn-share" class="pill" title="Hvor mange som sendes">Send: alle</button>
+          <button id="btn-rally" class="pill">⚑ Samle her</button>
+          <button id="btn-hent" class="pill">🛡️ Hent</button>
         </div>
       </div>
       <div id="budget">
@@ -77,10 +79,6 @@
         </div>
         <div class="slider-caption">Militær ← dra → Teknologi</div>
       </div>
-    </div>
-    <div class="btn-row">
-      <button id="btn-share" class="pill">Send: alle</button>
-      <button id="btn-speed" class="pill">Fart: 1×</button>
     </div>
   </footer>
 
@@ -101,44 +99,65 @@
       <h1>EMPIRE</h1>
       <p class="sub">Voks. Forsk. Erobre.</p>
       <div id="rank" class="rank"></div>
-      <ul class="howto">
-        <li>🎯 <b>Mål:</b> ta fiendenes hovedsteder ★. Faller en hovedstad, underkaster hele riket seg erobreren. Pass på din egen!</li>
-        <li>🏰 Landet er delt i provinser. Ta <b>basen</b> i midten, så får du hele provinsen.</li>
-        <li>👆 Trykk hvor som helst i en av <b class="blue">dine</b> provinser, så på målet. Eller dra.</li>
-        <li>🏔️ Terrenget teller: sletter gir mest inntekt, men en <b>borg i fjellet</b> holdes med få soldater.</li>
-      </ul>
+      <button id="btn-continue" class="big continue hidden">Fortsett</button>
+      <button id="btn-level" class="big"></button>
+      <div class="tabs" role="tablist">
+        <button id="tab-levels" class="on" role="tab">🗺️ Felttog</button>
+        <button id="tab-free" role="tab">⚔️ Fri kamp</button>
+      </div>
+      <div id="pane-levels">
+        <div id="levels" class="levels"></div>
+        <p id="level-goal" class="level-goal"></p>
+      </div>
+      <div id="pane-free" class="hidden">
+        <p class="level-goal">Tilfeldig kart mot tre fiender. Vinn fort for flere stjerner.</p>
+        <div class="diff" id="diff">
+          <button data-d="easy">Lett</button>
+          <button data-d="normal" class="on">Normal</button>
+          <button data-d="hard">Vanskelig</button>
+        </div>
+      </div>
       <details class="more">
-        <summary>Flere regler</summary>
+        <summary>Slik spiller du</summary>
         <ul class="howto">
-          <li>⚑ Nye soldater mønstres i hovedstaden ★. Sett et samlingspunkt, så marsjerer de dit selv.</li>
-          <li>⚖️ Glidebryteren velger <b>militær</b> eller <b>teknologi</b>. Flere baser gir plass til en større hær.</li>
-          <li>💥 Fra Krutt river kanonene murene, så borger og fjell beskytter mindre.</li>
-          <li>🛡️ Forsvareren har alltid fordel. Angrip med overmakt. Hærer som møtes på veien, kjemper.</li>
-          <li>⚔️ Trykk på en fiendtlig base for å angripe med <b>alle naboene dine</b> på en gang.</li>
-          <li>🏰 En beleiret hovedstad får inn færre nye soldater. Stor overmakt avgjør beleiringer raskt.</li>
-          <li>💾 Partiet lagres av seg selv, så du kan lukke appen og fortsette senere.</li>
+          <li>🎯 <b>Mål:</b> ta fiendenes hovedsteder ★. Tar du en hovedstad, underkaster hele riket seg deg. Faller din, har du tapt.</li>
+          <li>👆 Trykk i en av <b class="blue">dine</b> provinser, så på målet. Alle mål får et merke: <b class="ok">✓</b> = du vinner, <b class="no">✗ 30</b> = du trenger 30 soldater. Eller dra fra base til base.</li>
+          <li>🏰 Landet er delt i provinser. Ta <b>basen</b> i midten, så får du hele provinsen og inntekten.</li>
+          <li>⚑ Nye soldater mønstres i hovedstaden ★. Sett et samlingspunkt ved fronten, så marsjerer de dit selv.</li>
+          <li>⚖️ Glidebryteren velger <b>militær</b> (flere soldater) eller <b>teknologi</b> (sterkere soldater). Flere baser gir plass til en større hær.</li>
+          <li>🛡️ Forsvareren har alltid fordel, så angrip med overmakt. 🏔️ En borg i fjellet holdes med få soldater. Sletter gir mest inntekt.</li>
+          <li>⚠️ Røde streker viser fiendtlige hærer på vei mot deg. Trykk på basen og velg «Hent» for å samle forsvarere.</li>
+          <li>🔬 Du starter med pil og bue. Når andre finner ny teknologi, blir den billigere for deg, så lenge du ikke er altfor langt bak. Fra 💥 Krutt river kanoner murene.</li>
           <li>⛵ Angrep over vann krever skip og koster dyrt.</li>
-          <li>🔬 Når andre finner ny teknologi, blir det billigere for deg å ta igjen, så lenge du ikke er altfor langt bak.</li>
+          <li>💾 Partiet lagres av seg selv, så du kan lukke appen og fortsette senere.</li>
         </ul>
       </details>
-      <div class="diff" id="diff">
-        <button data-d="easy">Lett</button>
-        <button data-d="normal" class="on">Normal</button>
-        <button data-d="hard">Vanskelig</button>
-      </div>
-      <button id="btn-continue" class="big continue hidden">Fortsett</button>
-      <button id="btn-start" class="big">Start</button>
       <p class="stats" id="stats"></p>
+    </div>
+  </div>
+
+  <div id="pause" class="overlay hidden">
+    <div class="card small">
+      <h2>Pause</h2>
+      <p id="pause-goal" class="level-goal"></p>
+      <button id="btn-resume" class="big">Fortsett</button>
+      <div class="pause-row">
+        <button id="btn-mute" class="pill">🔊 Lyd på</button>
+        <button id="btn-restart" class="pill">↻ Start på nytt</button>
+      </div>
+      <button id="btn-quit" class="pill wide">Til menyen <small>(partiet lagres)</small></button>
     </div>
   </div>
 
   <div id="end" class="overlay hidden">
     <div class="card">
+      <div id="end-level" class="end-level"></div>
       <h2 id="end-title">Seier!</h2>
       <div id="end-stars" class="end-stars"></div>
       <p id="end-reason"></p>
       <div id="end-rank" class="end-rank"></div>
       <div id="end-stats" class="end-stats"></div>
+      <button id="btn-next" class="big hidden">Neste nivå ▶</button>
       <button id="btn-again" class="big">Spill igjen</button>
       <button id="btn-menu" class="pill">Meny</button>
     </div>

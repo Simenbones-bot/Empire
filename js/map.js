@@ -34,15 +34,15 @@ function valueNoise(rng, cols, rows, scale) {
   };
 }
 
-export function generateMap(cols, rows, seed, factionCount) {
+export function generateMap(cols, rows, seed, factionCount, landFraction = null) {
   for (let attempt = 0; attempt < 40; attempt++) {
-    const m = tryGenerate(cols, rows, seed + attempt * 7919, factionCount);
+    const m = tryGenerate(cols, rows, seed + attempt * 7919, factionCount, landFraction ?? CONFIG.landFraction);
     if (m) return m;
   }
   throw new Error('Klarte ikke å lage kart');
 }
 
-function tryGenerate(cols, rows, seed, factionCount) {
+function tryGenerate(cols, rows, seed, factionCount, landFraction) {
   const rng = makeRng(seed);
   const n1 = valueNoise(rng, cols, rows, 3.2);
   const n2 = valueNoise(rng, cols, rows, 1.6);
@@ -63,7 +63,7 @@ function tryGenerate(cols, rows, seed, factionCount) {
   }
   // Velg terskel slik at ønsket andel blir land
   const sorted = tiles.map(t => t.h).sort((a, b) => b - a);
-  const thr = sorted[Math.floor(tiles.length * CONFIG.landFraction)];
+  const thr = sorted[Math.floor(tiles.length * landFraction)];
   for (const t of tiles) t.land = t.h > thr;
 
   // Naboer (indeks = kant-retning)
@@ -208,6 +208,19 @@ function tryGenerate(cols, rows, seed, factionCount) {
     const t = tiles[id];
     const [lo, hi] = t.base.type === 'fort' ? CONFIG.neutralFort : CONFIG.neutralTown;
     t.troops = lo + Math.floor(rng() * (hi - lo + 1));
+  }
+  // Ingen hovedstad i en blindvei: minst to naboer over land
+  if (starts.some(id => adj.get(id).filter(e => !e.sea).length < 2)) return null;
+
+  // En god start: hver hovedstad skal ha minst to byer (ikke borger) blant nabobasene, så det
+  // første angrepet er lett å vinne.
+  for (const id of starts) {
+    const nbs = adj.get(id).filter(e => !e.sea).map(e => tiles[e.to]).filter(t => !starts.includes(t.id));
+    let towns = nbs.filter(t => t.base.type === 'town').length;
+    for (const t of nbs.sort((a, b) => a.troops - b.troops)) {
+      if (towns >= 2) break;
+      if (t.base.type === 'fort') { t.base.type = 'town'; t.troops = CONFIG.neutralTown[0]; towns++; }
+    }
   }
   starts.forEach((id, f) => {
     const t = tiles[id];

@@ -7,12 +7,17 @@ import { CONFIG, TIERS, TERRAIN, BASES, DIFFICULTY, FACTIONS, PERSONAS } from '.
 import { generateMap } from './map.js';
 
 export class Game {
-  constructor({ cols, rows, seed, difficulty = 'normal', factionCount = 4 }) {
-    this.setup = { cols, rows, seed, difficulty, factionCount };
-    this.map = generateMap(cols, rows, seed, factionCount);
+  // setup: kartstørrelse og frø, vanskelighetsgrad, og for nivåer også hvilke fiender (personas),
+  // fiendenes start-teknologi (aiTier), landandel og egne AI-justeringer (ai).
+  constructor(setup) {
+    const { cols, rows, seed, difficulty = 'normal', personas = null, aiTier = 0, land = null, ai = null, level = null } = setup;
+    const factionCount = personas ? personas.length + 1 : (setup.factionCount || 4);
+    this.setup = { cols, rows, seed, difficulty, factionCount, personas, aiTier, land, ai, level };
+    this.level = level;
+    this.map = generateMap(cols, rows, seed, factionCount, land);
     this.tiles = this.map.tiles;
     this.bases = this.map.bases.map(id => this.tiles[id]);
-    this.diff = DIFFICULTY[difficulty];
+    this.diff = { ...DIFFICULTY[difficulty], ...(ai || {}) };
     this.difficulty = difficulty;
     this.time = 0;
     this.armies = [];
@@ -20,10 +25,11 @@ export class Game {
     this.events = [];          // meldinger til UI
     this.fx = [];              // visuelle hendelser (feltslag) til tegningen
     this.over = null;          // { win: bool, reason }
-    this.factions = FACTIONS.slice(0, factionCount).map((f, i) => ({
+    const lineup = personas ? [FACTIONS[0], ...personas.map(p => FACTIONS.find(f => f.persona === p))] : FACTIONS.slice(0, factionCount);
+    this.factions = lineup.map((f, i) => ({
       ...f, id: i, ai: i !== 0, alive: true,
       military: i === 0 ? 0.5 : PERSONAS[f.persona].military + (Math.random() - 0.5) * 0.08, // andel til militær
-      tier: 0, research: 0, income: 0, tiles: 0, bases: 0, troopTotal: 0,
+      tier: i === 0 ? 0 : aiTier, research: 0, income: 0, tiles: 0, bases: 0, troopTotal: 0,
       kills: 0, losses: 0, peakTiles: 1, rally: -1, rallyTimer: 0,
     }));
     this.recount();
@@ -168,8 +174,8 @@ export class Game {
         if (r.owner !== f.id) {
           f.rally = -1;
           if (f.id === 0) this.emit(`⚑ Samlingspunktet ${r.base.name} er tapt. Velg et nytt.`, 'bad', 0);
-        } else if (r !== cap && cap.troops >= CONFIG.rallyMin + CONFIG.rallyKeep) {
-          const men = Math.floor(cap.troops - CONFIG.rallyKeep);
+        } else if (r !== cap && cap.troops >= CONFIG.rallyMin + this.capitalKeep(f)) {
+          const men = Math.floor(cap.troops - this.capitalKeep(f));
           this.sendArmy(cap.id, r.id, f.id, men / cap.troops);
         }
       }
@@ -179,6 +185,12 @@ export class Game {
     this.fieldBattles();
     this.updateSieges(dt);
     this.checkEnd();
+  }
+
+  // Hovedstaden holder alltid igjen en vakt: minst rallyKeep, eller en andel av hele hæren
+  capitalKeep(f) {
+    const share = f.ai && PERSONAS[f.persona] ? PERSONAS[f.persona].keep : CONFIG.rallyKeepShare;
+    return Math.max(CONFIG.rallyKeep, Math.round(f.troopTotal * share));
   }
 
   setRally(owner, baseId) {
@@ -444,7 +456,10 @@ export class Game {
   collapse(f, conqueror = -1) {
     f.alive = false; f.rally = -1;
     f.fellAt = this.time;
-    const to = conqueror >= 0 && this.factions[conqueror].alive ? conqueror : -1;
+    // Bare spilleren får hele riket. Når en fiende tar en annen fiendes hovedstad, gjør provinsene
+    // opprør og blir frie, så ingen AI vokser seg uslåelig på andres bekostning.
+    let to = conqueror >= 0 && this.factions[conqueror].alive ? conqueror : -1;
+    if (to > 0 && CONFIG.aiCollapseFree) to = -1;
     for (const b of this.bases) {
       if (b.owner !== f.id) continue;
       for (const t of this.provinceTiles(b)) t.owner = to;
