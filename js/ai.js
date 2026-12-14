@@ -1,11 +1,13 @@
-// Enkel, men aggressiv AI.
-import { TERRAIN, CONFIG } from './config.js';
+// Enkel, men aggressiv AI som tenker i baser og provinser.
+import { CONFIG, PERSONAS } from './config.js';
 
 export class AI {
   constructor(game, factionId) {
     this.game = game;
     this.id = factionId;
     this.timer = Math.random() * game.diff.think;
+    this.round = 0;
+    this.p = PERSONAS[game.factions[factionId].persona] || PERSONAS.warlord;
   }
 
   update(dt) {
@@ -17,7 +19,8 @@ export class AI {
 
     this.adjustBudget(f);
     this.attack(f);
-    this.reinforce(f);
+    this.round++;
+    if (this.round % CONFIG.aiReinforceEvery === 0) this.reinforce(f);
   }
 
   adjustBudget(f) {
@@ -25,15 +28,15 @@ export class AI {
     // Ligger vi bak teknologisk og har spredning? Satse på forskning.
     const behind = g.maxTier() - f.tier;
     let m = f.baseMilitary ?? (f.baseMilitary = f.military);
-    if (behind >= 1 && g.diffusion(f) > 0) m -= 0.2;
+    if (behind >= 1 && g.diffusion(f) > 0) m -= f.persona === 'scholar' ? 0.15 : 0.08;
     // Truet av sterkere naboer? Mer militær.
     let threat = 0, mine = 0;
-    for (const t of g.tiles) {
-      if (t.owner !== this.id) continue;
-      mine += t.troops;
-      for (const nb of t.landNeighbors) {
-        const o = g.tiles[nb].owner;
-        if (o >= 0 && o !== this.id) threat += g.tiles[nb].troops * g.power(o);
+    for (const b of g.bases) {
+      if (b.owner !== this.id) continue;
+      mine += b.troops;
+      for (const e of g.map.adj.get(b.id)) {
+        const nb = g.tiles[e.to];
+        if (nb.owner >= 0 && nb.owner !== this.id) threat += nb.troops * g.power(nb.owner);
       }
     }
     if (threat > mine * g.power(this.id) * 1.2) m += 0.2;
@@ -42,55 +45,90 @@ export class AI {
 
   attack(f) {
     const g = this.game;
-    const own = g.tiles.filter(t => t.owner === this.id && t.troops >= 6);
+    const own = g.bases.filter(t => t.owner === this.id && t.troops >= CONFIG.aiMinArmy);
+    const enRoute = new Set(g.armies.filter(a => a.owner === this.id).map(a => g.dest(a)));
+    for (const sg of g.sieges) if (sg.owner === this.id) enRoute.add(sg.tile);
     const options = [];
+    // Utover i spillet blir alle mer dristige, og lederen blir et felles mål
+    const boldness = Math.max(0.82, 1 - g.time / 1500 * 0.18);
+    const leader = g.factions.filter(x => x.alive).sort((a, b) => b.tiles - a.tiles)[0];
     for (const src of own) {
-      const targets = src.landNeighbors.map(id => [id, false]);
-      if (f.tier >= CONFIG.seaTier) for (const id of src.seaLinks) targets.push([id, true]);
-      for (const [id, sea] of targets) {
+      const prev = g.search(src.id, this.id);
+      for (const id of prev.keys()) {
         const t = g.tiles[id];
-        if (t.owner === this.id) continue;
-        let men = Math.floor(src.troops) - 1;
-        let eff = men;
-        if (sea) eff = Math.floor(men * CONFIG.seaSurvival[f.tier]);
-        const pv = g.previewBattle(eff, this.id, t, sea);
+        if (t.owner === this.id || enRoute.has(id)) continue;
+        if (t.capital && g.time < g.diff.grace) continue;
+        let legs = 0, sea = false, c = id;
+        while (c !== src.id) { const p = prev.get(c); if (p.sea) sea = true; legs++; c = p.id; }
+        if (legs > this.p.reach) continue;
+        const seaLast = prev.get(id).sea;
+        const men = Math.floor(src.troops) - 1;
+        const eff = sea ? Math.floor(men * CONFIG.seaSurvival[f.tier]) : men;
+        const pv = g.previewBattle(eff, this.id, t, seaLast);
         if (!pv.win) continue;
         const margin = pv.att / Math.max(1, pv.def);
-        if (margin < 1.25) continue;
-        let value = TERRAIN[t.terrain].income + (t.capital ? 4 : 0) + (t.owner === 0 ? 0.6 : 0);
+        if (margin < this.p.margin * g.diff.margin * boldness) continue;
+        let value = g.provinceIncome(t) + (t.capital ? 12 : 0) + (t.owner === 0 ? 0.6 : 0);
         if (t.owner < 0) value += 0.5; // billig ekspansjon
+        if (leader && t.owner === leader.id && leader.id !== this.id && leader.ai) value += 1.5;
         const cost = pv.def / g.power(this.id) + (sea ? 15 : 0);
-        options.push({ src, t, sea, score: value / (cost + 3) * Math.min(margin, 2.5) });
+        options.push({ src, t, sea, score: value / (cost + 3) * Math.min(margin, 2.5) / (1 + 0.3 * legs) });
       }
     }
     options.sort((a, b) => b.score - a.score);
-    const used = new Set();
+    this.used = new Set();
     let n = 0;
     for (const o of options) {
-      if (used.has(o.src.id)) continue;
-      used.add(o.src.id);
-      g.sendArmy(o.src.id, o.t.id, this.id, 1);
-      if (++n >= 2) break;
+      if (this.used.has(o.src.id) || enRoute.has(o.t.id)) continue;
+      // Oppsamlingsbasen sparer troppene til felttogets mål
+      if (this.campaign && o.src.id === this.campaign.stage && o.t.id !== this.campaign.target) continue;
+      this.used.add(o.src.id);
+      // Send bare det som trengs (med margin), resten blir igjen
+      const need = o.t.troops * g.power(o.t.owner) * g.defenseFactor(o.t, this.id) / g.power(this.id) /
+        (o.sea ? CONFIG.seaSurvival[f.tier] * CONFIG.seaLandingFactor : 1);
+      // Store slag: send minst det som trengs med margin, men gjerne mer når basen har mye
+      const share = Math.min(1, Math.max((need * 1.5 + 4) / Math.max(1, o.src.troops), o.src.troops > 40 ? 0.7 : 0));
+      if (Math.floor(o.src.troops * share) < CONFIG.aiMinArmy && share < 1) continue;
+      g.sendArmy(o.src.id, o.t.id, this.id, share);
+      enRoute.add(o.t.id);
+      if (++n >= CONFIG.aiMaxAttacks) break;
     }
   }
 
-  // Flytt tropper fra bakland mot fronten
+  // Felttog: velg ett mål (helst en fiendtlig hovedstad), samle hæren i en egen base ved siden av,
+  // og slå til når styrken holder. Uten et slikt fokus sprer AI-en seg og ingenting avgjøres.
   reinforce(f) {
     const g = this.game;
-    const dist = new Map();
-    const q = [];
-    for (const t of g.tiles) {
-      if (t.owner === this.id && g.isFrontier(t)) { dist.set(t.id, 0); q.push(t.id); }
-    }
-    for (let i = 0; i < q.length; i++) {
-      for (const nb of g.tiles[q[i]].landNeighbors) {
-        if (g.tiles[nb].owner === this.id && !dist.has(nb)) { dist.set(nb, dist.get(q[i]) + 1); q.push(nb); }
+    const mine = g.bases.filter(t => t.owner === this.id);
+    const front = mine.filter(b => g.isFrontier(b));
+    if (!front.length) return;
+    let best = null;
+    for (const st of front) {
+      for (const e of g.map.adj.get(st.id)) {
+        if (e.sea) continue;
+        const t = g.tiles[e.to];
+        if (t.owner === this.id || t.owner < 0) continue;
+        if (t.capital && g.time < g.diff.grace) continue;
+        const def = t.troops * g.power(t.owner) * g.defenseFactor(t, this.id) / g.power(this.id);
+        const value = (t.capital ? 6 : 1) * (g.provinceIncome(t) + 2);
+        const score = value / (def + 10);
+        if (!best || score > best.score) best = { st, t, score };
       }
     }
-    for (const t of g.tiles) {
-      if (t.owner !== this.id || (dist.get(t.id) ?? 0) === 0 || t.troops < 8) continue;
-      const next = t.landNeighbors.find(nb => dist.get(nb) === dist.get(t.id) - 1);
-      if (next !== undefined) g.sendArmy(t.id, next, this.id, 0.8);
+    // Ingen fiender ved grensen ennå: samle ved fronten mot nøytrale
+    const stage = best ? best.st : front[0];
+    this.campaign = best ? { stage: stage.id, target: best.t.id } : null;
+    const cap = g.capitalOf(f);
+    if (cap && stage !== cap) g.setRally(this.id, stage.id); else f.rally = -1;
+    // Store bakre styrker flyttes fram, maks to per runde
+    const movers = mine.filter(t => t.troops >= CONFIG.aiReinforceMin && !this.used?.has(t.id) &&
+      t !== stage && !front.includes(t)).sort((a, b) => b.troops - a.troops).slice(0, 2);
+    for (const t of movers) g.sendArmy(t.id, stage.id, this.id, t.capital ? 0.6 : 0.9);
+    // Slå til fra oppsamlingsbasen når den er sterk nok
+    if (best) {
+      const pv = g.previewBattle(Math.floor(stage.troops) - 1, this.id, best.t);
+      if (pv.att > pv.def * this.p.margin * g.diff.margin) g.sendArmy(stage.id, best.t.id, this.id, 0.85);
     }
   }
+
 }

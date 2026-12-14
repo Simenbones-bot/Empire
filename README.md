@@ -3,17 +3,31 @@
 Et lett og mobilvennlig strategispill: voks, forsk og erobre.
 
 ## Kjernen
+- **Mål:** ta fiendenes hovedsteder. Faller en hovedstad, underkaster hele riket seg erobreren (basene skifter side med halve garnisonen). Faller din, har du tapt. Hovedstaden beholder alltid 10 vakter når du sender tropper, og en beleiret hovedstad får inn færre nye soldater.
+- **Samlet angrep:** trykk på en fiendtlig base og velg «Alle naboer» for å angripe fra alle dine baser som grenser til den.
+- **Lagring:** partiet lagres automatisk i nettleseren, og menyen viser «Fortsett».
 - Du vokser deg sterk og erobrer fienden.
 - Du velger selv hvor mye av inntekten som går til **militær** og hvor mye til **teknologi**.
-- Større område gir mer ressurser (byer gir mest).
+- Kartet er delt i **provinser**. Hver provins har én **base** (🏘️ by eller 🏯 borg). Tar du basen, får du hele provinsen.
+- Soldater står bare i baser eller marsjerer langs veiene mellom dem. Hærer som møtes på veien, kjemper et feltslag.
+- **Terreng** teller: 🌾 sletter gir mest inntekt men dårlig forsvar, 🌲 skog og ⛰️ høyland ligger midt imellom, 🏔️ fjell gir lite, men en borg i fjellet holdes med få soldater. Infokortet viser forsvar (×) og inntekt for hver base.
+- Større område gir mer ressurser, og hver base gir **forsyning**: plass til flere soldater (⚔️ 45/104 i toppen).
+- Fra 💥 Krutt river kanonene murene: borger og fjell beskytter mindre jo høyere teknologi angriperen har.
+- Fiendene har ulike personligheter (🗡️ krigersk, 📜 lærd, 🛡️ forsiktig), blir dristigere utover i spillet og går gjerne sammen mot den som leder.
+- **Epoker:** byene, borgene, veiene og grensesnittet skifter utseende med teknologinivået. Hvert rike vises i sin egen epoke: hytter og palisade, langhus og tømmerfort, steinborg, stjernefort med kanoner, teglstein og fabrikker, og glasstårn og bunkere. Veiene går fra grusvei via brostein og jernbane til asfalt.
+- Teknologi er et kappløp: spredningsrabatten er liten (12–24 %), og toppen av skjermen sier hvor langt bak eller foran du ligger.
+- Seier gir 1–3 stjerner etter hvor fort du vant, og poengene gir rang fra Høvding til Legende.
+- Nye soldater mønstres i hovedstaden. Sett et ⚑ **samlingspunkt**, så marsjerer de dit av seg selv.
+- Beleiringer tar tid, og begge sider kan sende forsterkninger mens de pågår.
 - Forsvareren har alltid fordel, så angriperen taper flere soldater.
 - Angrep over vann krever skip (⛵ Jern og skip) og koster ekstremt mye: over halvparten går tapt, og landgangen er svak.
 - Du starter med 🏹 pil og bue og låser opp Bronse, Jern og skip, Krutt, Industri og Moderne.
 - **Teknologispredning:** når noen har oppdaget et nivå, blir det billigere for andre å ta igjen. Ligger du mer enn to nivåer bak lederen, får du ingen rabatt.
 
 ## Slik spiller du
-- Trykk på en av dine ruter, så på målet. Eller dra fra rute til rute.
-- Når du drar, viser spillet om angrepet vinner eller er for svakt.
+- Trykk hvor som helst i en av dine provinser, så på målet. Eller dra fra provins til provins.
+- Når du drar, viser spillet om angrepet vinner (og omtrent hvor mange som overlever), eller hvor mange som trengs.
+- Trykk på en fiendtlig eller nøytral base for å se hva den er verdt og hvor sterk den er.
 - «Send: alle / halvparten» velger hvor mange som sendes.
 - Du vinner når alle fiender er utslettet, eller når du eier 75 % av landet.
 
@@ -31,8 +45,10 @@ og åpne http://localhost:8000.
 
 ## Struktur
 - `js/config.js` – alle tall for balansering (teknologinivåer, terreng, kamp, sjø)
-- `js/map.js` – generering av sekskantkart
+- `js/map.js` – generering av sekskantkart, terreng, baser, provinser og veier
 - `js/game.js` – økonomi, teknologi, hærer og kamp
 - `js/ai.js` – fiende-AI
 - `js/render.js` – tegning på canvas
-- `js/main.js` – input, HUD og spill-løkke
+- `js/era.js` – bygninger og veier for hver epoke
+- `js/main.js` – input, HUD, veiledning, rang og spill-løkke
+- `js/sfx.js` – lydeffekter (WebAudio) og vibrasjon
