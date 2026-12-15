@@ -810,10 +810,12 @@ function updateShake(dt) {
 }
 
 // ---------- HUD ----------
+// Styrkelinja: alltid synlig. Hvert rike får en bit av linja etter styrke (soldater × teknologi),
+// så du ser med et blikk hvem som er sterkest, og hvor sterke motstanderne er mot deg.
 function buildRivals() {
-  $('rivals').innerHTML = game.factions.map(f =>
-    `<div class="rival" id="rv-${f.id}" title="${f.name}"><span class="dot" style="background:${f.color}"></span><span class="rv-t"></span></div>`).join('') +
-    '<span class="rv-more">📊</span>';
+  $('rivals').innerHTML = '<span class="pw-label">💪</span><div class="pw-bar">' + game.factions.map(f =>
+    `<div class="pw-seg${f.id === 0 ? ' me' : ''}" id="rv-${f.id}" style="--c:${f.color}" title="${f.name}"><span class="rv-t"></span></div>`).join('') +
+    '</div><span class="rv-more">📊</span>';
   $('cmp-rows').innerHTML = game.factions.map(f => `
     <div class="cmp-row${f.id === 0 ? ' me' : ''}" id="cmp-${f.id}" style="--c:${f.color}">
       <div class="cmp-name"><span class="dot" style="background:${f.color}"></span><span class="cmp-n">${f.id === 0 ? 'Du' : f.name}</span>${f.persona ? `<span class="cmp-p" title="${PERSONAS[f.persona].label}">${PERSONAS[f.persona].icon}</span>` : ''}<span class="cmp-tier"></span></div>
@@ -823,6 +825,15 @@ function buildRivals() {
       <div class="cmp-cell" data-k="income"><b></b></div>
     </div>`).join('');
 }
+
+function fmtPow(v) { return v >= 9950 ? Math.round(v / 1000) + 'k' : v >= 1000 ? (v / 1000).toFixed(1).replace('.', ',') + 'k' : String(Math.round(v)); }
+// Trykk på et tall i topplinja forklarer det
+$('stat-land').addEventListener('click', () => { if (!game) return;
+  toast(`🗺️ Du eier ${Math.round(game.player.tiles / game.map.landCount * 100)} % av landet. Ved ${Math.round(game.surrender * 100)} % overgir fiendene seg. Mer land gir mer inntekt.`, 'info'); });
+$('stat-troops').addEventListener('click', () => { if (!game) return; const p = game.player;
+  toast(`⚔️ ${Math.floor(p.troopTotal)} soldater, plass til ${Math.round(p.supply)}. Flere baser gir plass til flere. Hver soldat koster ${CONFIG.upkeep.toString().replace('.', ',')} i lønn per sekund.`, 'info'); });
+$('stat-gold').addEventListener('click', () => { if (!game) return; const p = game.player;
+  toast(`🪙 Gull fra handel: +${p.goldRate.toFixed(1)} per sekund. Trykk på en by for ⚖️ marked eller ⚔️ leiesoldater.`, 'info'); });
 
 // Live sammenligning av alle riker
 let compareOpen = localStorage.getItem('empire.compare') === '1';
@@ -869,21 +880,21 @@ let hudTimer = 0;
 function updateHud() {
   const p = game.player;
   $('stat-land').querySelector('b').textContent = Math.round(p.tiles / game.map.landCount * 100) + '%';
-  $('stat-troops').querySelector('b').textContent = `${Math.floor(p.troopTotal)}/${Math.round(p.supply)}`;
+  $('stat-troops').querySelector('b').textContent = `${Math.floor(p.troopTotal)}`;
   $('stat-troops').classList.toggle('full', p.troopTotal >= p.supply - 1);
   const gEl = $('stat-gold').querySelector('b'), gTxt = String(Math.floor(p.gold));
   if (gEl.textContent !== gTxt) {
     if (+gTxt > +gEl.textContent) { $('stat-gold').classList.remove('pop'); void $('stat-gold').offsetWidth; $('stat-gold').classList.add('pop'); }
     gEl.textContent = gTxt;
   }
-  $('gold-rate').textContent = `+${p.goldRate.toFixed(1)}/s`;
+  $('gold-rate').textContent = `gull +${p.goldRate.toFixed(1)}/s`;
   // Første handelsrute: forklar én gang hva karavanene er
   if (p.goldRate > TRADE.tax + 0.01 && !localStorage.getItem('empire.tradeTip')) {
     localStorage.setItem('empire.tradeTip', '1');
     toast('🐫 Din første handelsrute! Byer med vei mellom seg sender karavaner og gir gull 🪙. Trykk på en by for ⚖️ marked eller ⚔️ leiesoldater.', 'good');
   }
   // Økonomien under glidebryteren: inntekt etter lønn til hæren
-  $('econ-line').innerHTML = `💰 Inntekt <b>${p.income.toFixed(1)}</b>/s · <span class="upk">lønn til hæren −${p.upkeep.toFixed(1)}</span>`;
+  $('econ-line').innerHTML = `💰 Inntekt ${p.gross.toFixed(1)} <span class="upk">− lønn ${p.upkeep.toFixed(1)}</span> = <b>${p.income.toFixed(1)}/s</b> til ⚔️ og 🔬`;
   const T = TIERS[p.tier];
   $('tech-icon').textContent = T.icon; $('tech-name').textContent = T.name;
   $('tech-pips').innerHTML = TIERS.map((x, i) => `<i class="${i <= p.tier ? 'on' : ''}" title="${x.name}"></i>`).join('');
@@ -921,11 +932,28 @@ function updateHud() {
   } else ms.className = 'mission hidden';
   if (document.body.dataset.era !== String(p.tier)) document.body.dataset.era = p.tier;
   updateCompare();
+  const myPow = Math.max(1, game.strength(p));
+  const total = game.factions.reduce((sum, f) => sum + (f.alive ? game.strength(f) : 0), 0) || 1;
   for (const f of game.factions) {
     const el = $('rv-' + f.id);
-    el.classList.toggle('dead', !f.alive);
-    el.querySelector('.rv-t').textContent = `${f.id === 0 ? 'Du ' : ''}${TIERS[f.tier].icon} ${f.bases}${f.treaty ? ' 🤝' : ''}`;
+    el.classList.toggle('hidden', !f.alive);
+    if (!f.alive) continue;
+    const pow = game.strength(f), share = pow / total;
+    el.style.flexGrow = Math.max(0.001, share).toFixed(3);
+    // Inne i biten: teknologi og styrke. Motstandere viser også styrken mot din (×1,4 = 40 % sterkere enn deg).
+    const ratio = pow / myPow;
+    const rel = f.id === 0 ? '' : `<span class="pw-r">${ratio >= 10 ? Math.round(ratio) : ratio.toFixed(1).replace('.', ',')}×</span>`;
+    const wide = share > 0.16;
+    const html = `${f.id === 0 ? 'Du ' : ''}${TIERS[f.tier].icon}${wide ? ' ' + fmtPow(pow) : ''}${f.treaty ? ' 🤝' : ''} ${f.id === 0 ? '' : rel}`;
+    const t = el.querySelector('.rv-t');
+    if (t.innerHTML !== html) t.innerHTML = html;
+    el.classList.toggle('danger', f.id !== 0 && !f.treaty && ratio >= 1.5);
+    el.title = `${f.name}: styrke ${Math.round(pow)}${f.id ? ` (${ratio.toFixed(1)} × din)` : ''}`;
   }
+  // Topplinja: små forklaringer under tallene
+  const landPct = p.tiles / game.map.landCount * 100;
+  $('stat-land').classList.toggle('near', landPct >= game.surrender * 100 - 10);
+  $('troops-cap').textContent = `hær · maks ${Math.round(p.supply)}`;
 }
 
 function endGame() {

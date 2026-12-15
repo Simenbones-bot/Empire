@@ -21,9 +21,9 @@
   <div id="vignette"></div>
 
   <header id="hud-top" class="hud">
-    <div class="stat" id="stat-land" title="Andel av landet">🗺️ <b>0%</b></div>
-    <div class="stat" id="stat-troops" title="Soldater / forsyning">⚔️ <b>0</b></div>
-    <div class="stat gold" id="stat-gold" title="Gull fra handel (per sekund under)">🪙 <b>0</b><small id="gold-rate"></small></div>
+    <button class="stat" id="stat-land" aria-label="Land"><span class="st-top">🗺️ <b>0%</b></span><small>land</small></button>
+    <button class="stat" id="stat-troops" aria-label="Hær"><span class="st-top">⚔️ <b>0</b></span><small id="troops-cap">hær</small></button>
+    <button class="stat gold" id="stat-gold" aria-label="Gull"><span class="st-top">🪙 <b>0</b></span><small id="gold-rate">gull</small></button>
     <button id="btn-speed" class="icon-btn speed" aria-label="Spillfart">1×</button>
     <button id="btn-pause" class="icon-btn" aria-label="Pause og meny">⏸</button>
   </header>
@@ -41,9 +41,9 @@
   </div>
 
   <div id="compare" class="hidden" aria-live="off">
-    <div class="cmp-head"><span>Riker</span><span>🗺️ Land</span><span>⚔️ Hær</span><span>💪 Styrke</span><span>💰</span></div>
+    <div class="cmp-head"><span>Riker</span><span>🗺️ Land</span><span>⚔️ Hær</span><span>💪 Styrke</span><span>💰/s</span></div>
     <div id="cmp-rows"></div>
-    <div class="cmp-foot">Styrke = soldater × teknologi. Trykk 📊 for å lukke.</div>
+    <div class="cmp-foot">💪 Styrke = soldater × teknologi · 💰 inntekt per sekund · Trykk på styrkelinja for å lukke.</div>
   </div>
   <div id="toasts"></div>
   <div id="banner" class="banner"></div>
@@ -51,7 +51,7 @@
 
 
   <footer id="hud-bottom" class="hud">
-    <button id="rivals" aria-label="Sammenlign riker"></button>
+    <button id="rivals" aria-label="Styrke: alle riker. Trykk for detaljer"></button>
     <div class="ctx">
       <div id="info" class="hidden">
         <div class="info-head">

@@ -44,6 +44,7 @@ Et lett og mobilvennlig strategispill: voks, forsk og erobre.
 - Tallene ligger i `TRADE` i `js/config.js`. AI-ene bruker gull på marked og nødhjelp med leiesoldater; krigerske riker bruker leiesoldater til angrep bare på Vanskelig.
 
 ## Slik spiller du
+- **Oversikten:** topplinja viser land, hær (med maks) og gull, med en kort forklaring under hvert tall. Trykk på et tall for å få det forklart. Nederst viser **styrkelinja** alltid alle riker: hver farge får plass etter styrke (soldater × teknologi), og motstanderne viser hvor sterke de er mot deg (1,5× = halvannen gang din styrke). Den blinker når en motstander er mye sterkere. Trykk på den for en full sammenligning.
 - Trykk hvor som helst i en av dine provinser, så på målet. Eller dra fra provins til provins.
 - Når du drar, viser spillet om angrepet vinner (og omtrent hvor mange som overlever), eller hvor mange som trengs.
 - Trykk på en fiendtlig eller nøytral base for å se hva den er verdt og hvor sterk den er.
