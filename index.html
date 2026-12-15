@@ -11,16 +11,21 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="icon.svg">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cinzel:wght@700;900&display=swap">
   <link rel="stylesheet" href="css/style.css">
 </head>
-<body>
+<body class="in-menu">
   <canvas id="map"></canvas>
+  <div id="vignette"></div>
 
   <header id="hud-top" class="hud">
-    <div class="stat" id="stat-land" title="Andel av landet">🗺️ <b>0%</b></div>
-    <div class="stat" id="stat-troops" title="Soldater">⚔️ <b>0</b></div>
-    <div class="stat" id="stat-income" title="Inntekt per sekund">💰 <b>0</b></div>
-    <button id="btn-pause" class="icon-btn" aria-label="Pause">⏸</button>
+    <button class="stat" id="stat-land" aria-label="Land"><span class="st-top">🗺️ <b>0%</b></span><small>land</small></button>
+    <button class="stat" id="stat-troops" aria-label="Hær"><span class="st-top">⚔️ <b>0</b></span><small id="troops-cap">hær</small></button>
+    <button class="stat gold" id="stat-gold" aria-label="Gull"><span class="st-top">🪙 <b>0</b></span><small id="gold-rate">gull</small></button>
+    <button id="btn-speed" class="icon-btn speed" aria-label="Spillfart">1×</button>
+    <button id="btn-pause" class="icon-btn" aria-label="Pause og meny">⏸</button>
   </header>
 
   <div id="tech" class="hud">
@@ -30,52 +35,156 @@
       <span id="tech-next"></span>
       <span id="tech-diff" class="badge hidden"></span>
     </div>
-    <div class="bar"><div id="tech-bar"></div></div>
+    <div class="tech-sub"><div id="tech-pips"></div><div class="bar"><div id="tech-bar"></div></div></div>
+    <div id="tech-race" class="tech-race"></div>
+    <div id="mission" class="mission hidden"></div>
   </div>
 
+  <div id="compare" class="hidden" aria-live="off">
+    <div class="cmp-head"><span>Riker</span><span>🗺️ Land</span><span>⚔️ Hær</span><span>💪 Styrke</span><span>💰/s</span></div>
+    <div id="cmp-rows"></div>
+    <div class="cmp-foot">💪 Styrke = soldater × teknologi · 💰 inntekt per sekund · Trykk på styrkelinja for å lukke.</div>
+  </div>
   <div id="toasts"></div>
+  <div id="banner" class="banner"></div>
   <div id="hint" class="hidden"></div>
 
+
   <footer id="hud-bottom" class="hud">
-    <div id="rivals"></div>
-    <div class="slider-row">
-      <span class="lbl mil">⚔️ <b id="mil-pct">50%</b></span>
-      <input id="slider" type="range" min="0" max="100" value="50" aria-label="Fordeling mellom militær og teknologi">
-      <span class="lbl tec"><b id="tec-pct">50%</b> 🔬</span>
-    </div>
-    <div class="slider-caption">Militær ← dra → Teknologi</div>
-    <div class="btn-row">
-      <button id="btn-share" class="pill">Send: alle</button>
-      <button id="btn-speed" class="pill">Fart: 1×</button>
+    <button id="rivals" aria-label="Styrke: alle riker. Trykk for detaljer"></button>
+    <div class="ctx">
+      <div id="info" class="hidden">
+        <div class="info-head">
+          <div class="info-name">
+            <div id="info-title"></div>
+            <div id="info-sub"></div>
+          </div>
+          <button id="btn-all" class="pill hidden">⚔️ Alle naboer</button>
+          <button id="btn-recall" class="pill hidden" title="Hæren snur og går tilbake">↩ Snu</button>
+          <button id="btn-treaty" class="pill hidden" title="Handelsavtale: byene ved grensen handler, og de angriper deg ikke">🤝 Handel</button>
+          <div class="econ-btns hidden" id="info-econ">
+            <button id="btn-market" class="pill gold" title="Marked: mer inntekt i provinsen og mer handel">⚖️ Marked</button>
+            <button id="btn-merc" class="pill gold" title="Leiesoldater: 10 soldater med en gang">⚔️ Leie</button>
+          </div>
+        </div>
+        <div class="info-stats" id="info-stats">
+          <div title="Forsvarsfaktor: hvor mye sterkere hver forsvarer er">🛡️ <b id="info-def"></b> <small>forsvar</small></div>
+          <div title="Inntekt fra provinsen per sekund">💰 <b id="info-inc"></b> <small>inntekt</small></div>
+          <div title="Soldater i basen">⚔️ <b id="info-men"></b> <small>menn</small></div>
+        </div>
+        <div class="info-actions hidden" id="info-actions">
+          <button id="btn-move" class="pill" title="Flytt soldater til en annen av dine baser">⇄ Flytt</button>
+          <button id="btn-hent" class="pill" title="Hent soldater fra nabobasene hit">🛡️ Hent</button>
+          <button id="btn-rally" class="pill" title="Nye soldater marsjerer hit av seg selv">⚑ Samle</button>
+          <button id="btn-share" class="pill" title="Hvor mange som sendes">Alle</button>
+        </div>
+
+      </div>
+      <div id="budget">
+        <div class="slider-row">
+          <span class="lbl mil">⚔️ <b id="mil-pct">50%</b></span>
+          <input id="slider" type="range" min="0" max="100" value="50" aria-label="Fordeling mellom militær og teknologi">
+          <span class="lbl tec"><b id="tec-pct">50%</b> 🔬</span>
+        </div>
+        <div class="slider-caption" id="econ-line">Militær ← dra → Teknologi</div>
+      </div>
     </div>
   </footer>
 
   <div id="menu" class="overlay">
     <div class="card">
+      <svg class="crest" viewBox="0 0 120 120" aria-hidden="true">
+        <defs>
+          <linearGradient id="cg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#60a5fa"/><stop offset="1" stop-color="#1e40af"/></linearGradient>
+          <linearGradient id="gg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fde68a"/><stop offset="1" stop-color="#b7791f"/></linearGradient>
+        </defs>
+        <polygon points="60,6 107,33 107,87 60,114 13,87 13,33" fill="url(#gg)"/>
+        <polygon points="60,14 100,37 100,83 60,106 20,83 20,37" fill="url(#cg)"/>
+        <path d="M34 78h52v-26l-7 0v-8h-6v8h-6v-14h-6v-6h-6v6h-6v14h-6v-8h-6v8h-7z" fill="#f5efe0"/>
+        <path d="M55 78v-12a5 5 0 0 1 10 0v12z" fill="#4a3826"/>
+        <path d="M60 30v-14" stroke="#4a3826" stroke-width="2"/>
+        <path d="M60 16h14l-3 4 3 4h-14z" fill="#ef4444"/>
+      </svg>
       <h1>EMPIRE</h1>
       <p class="sub">Voks. Forsk. Erobre.</p>
-      <ul class="howto">
-        <li>👆 Trykk på en av <b class="blue">dine</b> ruter, så på målet. Eller dra fra rute til rute.</li>
-        <li>⚖️ Glidebryteren velger hvor mye som går til <b>militær</b> og hvor mye til <b>teknologi</b>.</li>
-        <li>🛡️ Forsvareren har alltid fordel. Angrip med overmakt.</li>
-        <li>⛵ Angrep over vann krever skip og koster dyrt.</li>
-        <li>🔬 Når andre finner ny teknologi, blir det billigere for deg å ta igjen, så lenge du ikke er altfor langt bak.</li>
-      </ul>
-      <div class="diff" id="diff">
-        <button data-d="easy">Lett</button>
-        <button data-d="normal" class="on">Normal</button>
-        <button data-d="hard">Vanskelig</button>
+      <div id="rank" class="rank"></div>
+      <button id="btn-continue" class="big continue hidden">Fortsett</button>
+      <button id="btn-level" class="big"></button>
+      <div class="tabs" role="tablist">
+        <button id="tab-levels" class="on" role="tab">🗺️ Felttog</button>
+        <button id="tab-daily" role="tab">📅 Dagens</button>
+        <button id="tab-free" role="tab">⚔️ Fri kamp</button>
       </div>
-      <button id="btn-start" class="big">Start</button>
+      <div id="pane-levels">
+        <div id="levels" class="levels"></div>
+        <p id="level-goal" class="level-goal"></p>
+      </div>
+      <div id="pane-daily" class="hidden">
+        <div id="daily-card" class="daily-card"></div>
+      </div>
+      <div id="pane-free" class="hidden">
+        <p class="level-goal">Tilfeldig kart mot tre fiender. Vinn fort for flere stjerner.</p>
+        <div class="diff" id="diff">
+          <button data-d="easy">Lett</button>
+          <button data-d="normal" class="on">Normal</button>
+          <button data-d="hard">Vanskelig</button>
+        </div>
+      </div>
+      <details class="more">
+        <summary>Slik spiller du</summary>
+        <ul class="howto">
+          <li>🎯 <b>Mål:</b> ta fiendenes hovedsteder ★. Tar du en hovedstad, underkaster hele riket seg deg. Faller din, har du tapt.</li>
+          <li>👆 Trykk i en av <b class="blue">dine</b> provinser, så på målet. Alle mål får et merke: <b class="ok">✓</b> = du vinner, <b class="no">✗ 30</b> = du trenger 30 soldater. For å flytte soldater mellom egne baser: trykk på basen, så <b>⇄ Flytt</b> og så på basen de skal til. Du kan også dra, eller bruke «Hent». Sendte du feil? Trykk på hæren og velg <b>↩ Snu</b>.</li>
+          <li>🐫 <b>Handel:</b> byer som er koblet med vei, sender karavaner til hverandre og gir gull 🪙. Bruk gullet på <b>⚖️ marked</b> (mer inntekt og handel) eller <b>⚔️ leiesoldater</b> når en base er i fare. Fiendtlige hærer på veien plyndrer karavanene.</li>
+          <li>🤝 Trykk på en nabo og velg <b>Handel</b> for en handelsavtale: byene ved grensen handler, og de angriper deg ikke. Men avtaler kan brytes, også av dem.</li>
+          <li>💰 <b>Budsjettet:</b> glidebryteren deler inntekten mellom ⚔️ militær og 🔬 forskning. Militærbudsjettet lønner hele hæren først, og bare det som blir igjen, blir nye soldater. Flytter du mot forskning, har du råd til færre soldater, og de som ikke får lønn, slutter. Bedre teknologi gir sterkere, men dyrere soldater.</li>
+          <li>🏰 Landet er delt i provinser. Ta <b>basen</b> i midten, så får du hele provinsen og inntekten.</li>
+          <li>⚑ Nye soldater mønstres i hovedstaden ★. Sett et samlingspunkt ved fronten, så marsjerer de dit selv.</li>
+          <li>⚖️ Glidebryteren velger <b>militær</b> (flere soldater) eller <b>teknologi</b> (sterkere soldater). Flere baser og mer inntekt gir plass til en større hær.</li>
+          <li>🛡️ Forsvareren har alltid fordel, så angrip med overmakt. 🏔️ En borg i fjellet holdes med få soldater. Sletter gir mest inntekt.</li>
+          <li>⚠️ Røde streker viser fiendtlige hærer på vei mot deg. Trykk på basen og velg «Hent» for å samle forsvarere.</li>
+          <li>🔬 Du starter med pil og bue. Når andre finner ny teknologi, blir den billigere for deg, så lenge du ikke er altfor langt bak. Fra 💥 Krutt river kanoner murene.</li>
+          <li>⛵ Angrep over vann krever skip og koster dyrt.</li>
+          <li>💾 Partiet lagres av seg selv, så du kan lukke appen og fortsette senere.</li>
+        </ul>
+      </details>
       <p class="stats" id="stats"></p>
+    </div>
+  </div>
+
+  <div id="brief" class="overlay hidden">
+    <div class="card small">
+      <div id="brief-level" class="end-level"></div>
+      <div id="brief-icon" class="brief-icon"></div>
+      <h2 id="brief-name"></h2>
+      <p id="brief-goal" class="level-goal"></p>
+      <div id="brief-tags" class="brief-tags"></div>
+      <button id="btn-brief" class="big">Til kamp!</button>
+    </div>
+  </div>
+
+  <div id="pause" class="overlay hidden">
+    <div class="card small">
+      <h2>Pause</h2>
+      <p id="pause-goal" class="level-goal"></p>
+      <button id="btn-resume" class="big">Fortsett</button>
+      <div class="pause-row">
+        <button id="btn-mute" class="pill">🔊 Lyd på</button>
+        <button id="btn-restart" class="pill">↻ Start på nytt</button>
+      </div>
+      <button id="btn-quit" class="pill wide">Til menyen <small>(partiet lagres)</small></button>
     </div>
   </div>
 
   <div id="end" class="overlay hidden">
     <div class="card">
+      <div id="end-level" class="end-level"></div>
       <h2 id="end-title">Seier!</h2>
+      <div id="end-stars" class="end-stars"></div>
       <p id="end-reason"></p>
+      <div id="end-rank" class="end-rank"></div>
       <div id="end-stats" class="end-stats"></div>
+      <button id="btn-next" class="big hidden">Neste nivå ▶</button>
       <button id="btn-again" class="big">Spill igjen</button>
       <button id="btn-menu" class="pill">Meny</button>
     </div>
