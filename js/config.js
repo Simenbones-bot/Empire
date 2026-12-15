@@ -1,12 +1,13 @@
 // Spillkonstanter. Juster her for å balansere spillet.
+// upkeep = hvor mye dyrere hver soldat er å lønne på dette nivået (bedre utstyr koster mer å holde)
 
 export const TIERS = [
-  { name: 'Pil og bue',   icon: '🏹', power: 1.0, cost: 0,    note: 'Enkle stammekrigere.' },
-  { name: 'Bronse',       icon: '🛡️', power: 1.45, cost: 300, note: 'Skjold og spyd: +45 % styrke.' },
-  { name: 'Jern og skip', icon: '⛵', power: 2.0, cost: 850,  note: 'Låser opp angrep over vann.' },
-  { name: 'Krutt',        icon: '💥', power: 2.8, cost: 1900, note: 'Kanoner river murer: borger og fjell beskytter mindre.' },
-  { name: 'Industri',     icon: '🏭', power: 3.9, cost: 3800, note: 'Tungt artilleri: murene betyr enda mindre.' },
-  { name: 'Moderne',      icon: '✈️', power: 5.5, cost: 7000, note: 'Stridsvogner og fly knuser festninger.' },
+  { name: 'Pil og bue',   icon: '🏹', power: 1.0, upkeep: 1.0, cost: 0,    note: 'Enkle stammekrigere.' },
+  { name: 'Bronse',       icon: '🛡️', power: 1.45, upkeep: 1.25, cost: 350, note: 'Skjold og spyd: +45 % styrke.' },
+  { name: 'Jern og skip', icon: '⛵', power: 2.0, upkeep: 1.55, cost: 980,  note: 'Låser opp angrep over vann.' },
+  { name: 'Krutt',        icon: '💥', power: 2.8, upkeep: 1.9, cost: 2200, note: 'Kanoner river murer: borger og fjell beskytter mindre.' },
+  { name: 'Industri',     icon: '🏭', power: 3.9, upkeep: 2.3, cost: 4400, note: 'Tungt artilleri: murene betyr enda mindre.' },
+  { name: 'Moderne',      icon: '✈️', power: 5.5, upkeep: 2.8, cost: 8000, note: 'Stridsvogner og fly knuser festninger.' },
 ];
 
 // Terreng: rike sletter er lette å erobre, fjell gir lite, men er nesten umulige å ta.
@@ -29,9 +30,11 @@ export const CONFIG = {
   baseSpacing: 3,            // minste avstand (i ruter) mellom to baser
   landFraction: 0.66,
   baseIncome: 3,             // grunninntekt for hvert rike
-  troopsPerIncome: 0.35,     // soldater per inntektspoeng brukt på militæret
-  upkeep: 0.06,              // lønn: hver soldat koster så mye inntekt per sekund
-  upkeepFloor: 0.25,         // inntekten etter lønn blir aldri lavere enn denne andelen
+  troopsPerIncome: 0.4,      // soldater per inntektspoeng som er igjen i militærbudsjettet etter lønn
+  // Økonomien: inntekten deles av glidebryteren. Militærbudsjettet betaler lønn til hele hæren først,
+  // og bare det som blir igjen gir nye soldater. Forskningsbudsjettet går rett til forskning.
+  upkeep: 0.06,              // lønn: hver soldat koster så mye per sekund (ganget med nivåets upkeep)
+  desertRate: 0.035,         // når lønna ikke strekker til, forlater så stor del av de ubetalte soldatene hæren per sekund
   defenderBonus: 1.5,        // forsvareren er alltid sterkere (angriper taper mer)
   capitalBonus: 1.3,         // ekstra forsvar i hovedstaden
   capitalIncome: 2,          // ekstra inntekt fra hovedstaden
@@ -99,8 +102,8 @@ export const DIFFICULTY = {
   // grace = sekunder før AI-ene angriper hovedsteder, playerGrace = før de angriper deg i det hele tatt,
   // margin = hvor stor overmakt de vil ha, playerBias = hvor gjerne de velger deg som mål
   easy:   { label: 'Lett',      aiIncome: 0.6,  think: 1.8, grace: 360, margin: 1.35, playerGrace: 180, playerBias: -2 },
-  normal: { label: 'Normal',    aiIncome: 0.8,  think: 1.2, grace: 210, margin: 1.2,  playerGrace: 120, playerBias: -1 },
-  hard:   { label: 'Vanskelig', aiIncome: 1.2,  think: 0.8, grace: 120, margin: 0.95, playerGrace: 0,   playerBias: 1 },
+  normal: { label: 'Normal',    aiIncome: 0.75, think: 1.2, grace: 210, margin: 1.2,  playerGrace: 120, playerBias: -1 },
+  hard:   { label: 'Vanskelig', aiIncome: 1.1,  think: 0.8, grace: 120, margin: 0.95, playerGrace: 0,   playerBias: 1 },
 };
 
 export const FACTIONS = [

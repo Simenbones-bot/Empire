@@ -40,7 +40,7 @@ Et lett og mobilvennlig strategispill: voks, forsk og erobre.
 - **Plyndring:** en fiendtlig hær på veien stenger ruta og stjeler en karavanelast. Tar du en by, plyndrer du en del av eierens gull. En beleiret by handler ikke.
 - **Gull brukes på** ⚖️ marked (to nivåer: mer inntekt i provinsen og mer handel) og ⚔️ leiesoldater (10 soldater med en gang, også over forsyningstaket).
 - **Handelsavtaler:** trykk på en fremmed base og velg «🤝 Handel». Svaret avhenger av personligheten og styrkeforholdet. Med avtale handler byene langs grensen (mer enn hjemme), og de angriper deg ikke. Du må bryte avtalen (to trykk) før du kan angripe dem, og AI-en bryter den når den føler seg sterk nok.
-- **Lønn til hæren:** hver soldat koster inntekt (`CONFIG.upkeep`). En stor hær gir mindre til forskning og nye soldater. Inntekt og lønn vises under glidebryteren.
+- **Budsjettet:** glidebryteren deler inntekten i et militær- og et forskningsbudsjett. Militærbudsjettet lønner hele hæren først (`CONFIG.upkeep` per soldat, ganget med `upkeep` for teknologinivået), og bare det som blir igjen, blir nye soldater. Strekker ikke lønna til, slutter ubetalte soldater (`desertRate`). Maks hær = det budsjettet klarer å lønne, eller forsyningen fra basene om den er lavere. Bedre teknologi gir sterkere, men dyrere soldater, så forskning koster hærstørrelse.
 - Tallene ligger i `TRADE` i `js/config.js`. AI-ene bruker gull på marked og nødhjelp med leiesoldater; krigerske riker bruker leiesoldater til angrep bare på Vanskelig.
 
 ## Slik spiller du

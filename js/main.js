@@ -630,7 +630,7 @@ canvas.addEventListener('pointerup', e => {
 canvas.addEventListener('pointercancel', () => { ui.drag = null; });
 
 $('slider').addEventListener('input', () => {
-  if (game) game.player.military = 1 - $('slider').value / 100;
+  if (game) { game.player.military = 1 - $('slider').value / 100; game.budget(game.player); updateHud(); }
   updateSliderLabels();
   if (hintStep === 2) advanceHint(2);
 });
@@ -741,7 +741,8 @@ function drainEvents() {
   if (p.tier !== lastTier) {
     if (p.tier > lastTier) {
       const T = TIERS[p.tier];
-      toast(`${T.icon} ${T.name}! ${T.note}`, 'tech');
+      const prevT = TIERS[lastTier];
+      toast(`${T.icon} ${T.name}! ${T.note} Soldatene blir sterkere, men lønna per soldat øker med ${Math.round((T.upkeep / prevT.upkeep - 1) * 100)} %.`, 'tech');
       $('tech').classList.remove('levelup'); void $('tech').offsetWidth; $('tech').classList.add('levelup');
       play('tech');
     }
@@ -831,7 +832,8 @@ function fmtPow(v) { return v >= 9950 ? Math.round(v / 1000) + 'k' : v >= 1000 ?
 $('stat-land').addEventListener('click', () => { if (!game) return;
   toast(`🗺️ Du eier ${Math.round(game.player.tiles / game.map.landCount * 100)} % av landet. Ved ${Math.round(game.surrender * 100)} % overgir fiendene seg. Mer land gir mer inntekt.`, 'info'); });
 $('stat-troops').addEventListener('click', () => { if (!game) return; const p = game.player;
-  toast(`⚔️ ${Math.floor(p.troopTotal)} soldater, plass til ${Math.round(p.supply)}. Flere baser gir plass til flere. Hver soldat koster ${CONFIG.upkeep.toString().replace('.', ',')} i lønn per sekund.`, 'info'); });
+  const lim = p.affordable < p.supply ? `Militærbudsjettet (⚔️ på glidebryteren) har råd til å lønne ${p.affordable}.` : `Basene dine har plass til ${Math.round(p.supply)}. Flere baser gir plass til flere.`;
+  toast(`⚔️ ${Math.floor(p.troopTotal)} soldater, maks ${p.armyMax}. ${lim} Hver soldat koster ${p.upkeepPer.toFixed(2).replace('.', ',')} i lønn per sekund, mer jo bedre teknologi.`, 'info'); });
 $('stat-gold').addEventListener('click', () => { if (!game) return; const p = game.player;
   toast(`🪙 Gull fra handel: +${p.goldRate.toFixed(1)} per sekund. Trykk på en by for ⚖️ marked eller ⚔️ leiesoldater.`, 'info'); });
 
@@ -881,7 +883,6 @@ function updateHud() {
   const p = game.player;
   $('stat-land').querySelector('b').textContent = Math.round(p.tiles / game.map.landCount * 100) + '%';
   $('stat-troops').querySelector('b').textContent = `${Math.floor(p.troopTotal)}`;
-  $('stat-troops').classList.toggle('full', p.troopTotal >= p.supply - 1);
   const gEl = $('stat-gold').querySelector('b'), gTxt = String(Math.floor(p.gold));
   if (gEl.textContent !== gTxt) {
     if (+gTxt > +gEl.textContent) { $('stat-gold').classList.remove('pop'); void $('stat-gold').offsetWidth; $('stat-gold').classList.add('pop'); }
@@ -894,7 +895,12 @@ function updateHud() {
     toast('🐫 Din første handelsrute! Byer med vei mellom seg sender karavaner og gir gull 🪙. Trykk på en by for ⚖️ marked eller ⚔️ leiesoldater.', 'good');
   }
   // Økonomien under glidebryteren: inntekt etter lønn til hæren
-  $('econ-line').innerHTML = `💰 Inntekt ${p.gross.toFixed(1)} <span class="upk">− lønn ${p.upkeep.toFixed(1)}</span> = <b>${p.income.toFixed(1)}/s</b> til ⚔️ og 🔬`;
+  // Budsjettet: ⚔️-delen betaler lønn først, resten blir nye soldater. 🔬-delen går til forskning.
+  const rb = p.recruitBudget;
+  $('econ-line').innerHTML = `⚔️ ${p.milBudget.toFixed(1)} <span class="upk">− lønn ${p.upkeep.toFixed(1)}</span> = ` +
+    (rb >= 0 ? `<b>+${rb.toFixed(1)}</b> til nye soldater` : `<span class="neg">${rb.toFixed(1)} ⚠️ soldater slutter</span>`) +
+    ` · 🔬 <b>${p.techBudget.toFixed(1)}</b>/s`;
+  $('econ-line').classList.toggle('deficit', rb < 0);
   const T = TIERS[p.tier];
   $('tech-icon').textContent = T.icon; $('tech-name').textContent = T.name;
   $('tech-pips').innerHTML = TIERS.map((x, i) => `<i class="${i <= p.tier ? 'on' : ''}" title="${x.name}"></i>`).join('');
@@ -953,7 +959,10 @@ function updateHud() {
   // Topplinja: små forklaringer under tallene
   const landPct = p.tiles / game.map.landCount * 100;
   $('stat-land').classList.toggle('near', landPct >= game.surrender * 100 - 10);
-  $('troops-cap').textContent = `hær · maks ${Math.round(p.supply)}`;
+  // Maks hær = det militærbudsjettet klarer å lønne (eller forsyningen fra basene, om den er lavere)
+  $('troops-cap').textContent = `hær · maks ${p.armyMax}`;
+  $('stat-troops').classList.toggle('full', p.troopTotal >= p.armyMax - 1);
+  $('stat-troops').classList.toggle('over', p.troopTotal > p.armyMax + 2);
 }
 
 function endGame() {

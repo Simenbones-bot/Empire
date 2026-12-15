@@ -116,7 +116,7 @@ canvas#map { position: fixed; inset: 0; touch-action: none; display: block; }
 .lbl.mil b { color: #fca5a5; }
 .lbl.tec { text-align: right; }
 .lbl.tec b { color: #c4b5fd; }
-.slider-caption { text-align: center; font-size: 11px; opacity: .6; margin-top: -2px; letter-spacing: .3px; }
+.slider-caption { text-align: center; font-size: 11px; opacity: .85; margin-top: -2px; letter-spacing: .3px; }
 input[type=range] { flex: 1; -webkit-appearance: none; appearance: none; height: 34px; background: transparent; }
 input[type=range]::-webkit-slider-runnable-track {
   height: 12px; border-radius: 6px; background: linear-gradient(90deg, #dc2626, #f59e0b 50%, #8b5cf6);
@@ -436,3 +436,7 @@ body:has(#hint.top:not(.hidden)) #toasts { top: calc(var(--hud-top, 110px) + 74p
 .pw-seg.danger { animation: danger 1.2s ease-in-out infinite; }
 @keyframes danger { 50% { filter: brightness(1.35); } }
 #rivals .rv-more { flex: none; }
+#hud-top .stat.over b { color: #f87171; }
+#hud-top .stat.over small { color: #fca5a5; opacity: 1; }
+.slider-caption .neg { color: #f87171; font-weight: 800; }
+.slider-caption.deficit { animation: danger 1.2s ease-in-out infinite; }

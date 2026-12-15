@@ -111,13 +111,23 @@ export class Game {
     for (const a of this.armies) this.factions[a.owner].troopTotal += a.men;
     for (const sg of this.sieges) this.factions[sg.owner].troopTotal += sg.men;
     for (const f of this.factions) {
-      const mult = f.ai ? this.diff.aiIncome : 1;
-      // Hæren må lønnes: hver soldat trekker fra inntekten, så en stor hær går ut over forskning og rekruttering
-      f.gross = f.income * mult;
-      f.upkeep = f.troopTotal * CONFIG.upkeep * mult;
-      f.income = Math.max(f.gross * CONFIG.upkeepFloor, f.gross - f.upkeep);
+      if (f.ai) f.income *= this.diff.aiIncome;
+      this.budget(f);
       f.peakTiles = Math.max(f.peakTiles, f.tiles);
     }
+  }
+
+  // Budsjettet: glidebryteren deler inntekten i et militærbudsjett og et forskningsbudsjett.
+  // Militærbudsjettet lønner hæren først; resten blir nye soldater. Hæren du har råd til
+  // er altså militærbudsjettet delt på lønna per soldat, og den krymper når teknologien gjør soldatene dyrere.
+  budget(f) {
+    f.upkeepPer = CONFIG.upkeep * (TIERS[f.tier].upkeep || 1);
+    f.upkeep = f.troopTotal * f.upkeepPer;
+    f.milBudget = f.income * f.military;
+    f.techBudget = f.income * (1 - f.military);
+    f.recruitBudget = f.milBudget - f.upkeep;            // negativt = lønna strekker ikke til
+    f.affordable = Math.floor(f.milBudget / f.upkeepPer);
+    f.armyMax = Math.min(Math.round(f.supply), f.affordable);
   }
 
   // Grenser til en base som ikke er vår?
@@ -289,7 +299,8 @@ export class Game {
     for (const f of this.factions) {
       if (!f.alive) continue;
       // Teknologi
-      const rp = f.income * (1 - f.military) * dt;
+      this.budget(f);
+      const rp = f.techBudget * dt;
       if (f.tier < TIERS.length - 1) {
         f.research += rp;
         const cost = this.techCost(f);
@@ -303,11 +314,13 @@ export class Game {
           else this.emit(`${T.icon} ${f.name} har nådd ${T.name}.`, 'tech', f.id);
         }
       }
-      // Nye styrker mønstres i hovedstaden ...
-      // Forsyningen setter et tak: flere baser = større hær
+      // Nye styrker mønstres i hovedstaden for det som er igjen etter lønn ...
+      // Forsyningen setter også et tak: flere baser = større hær
       const room = Math.max(0, f.supply - f.troopTotal);
-      const troops = Math.min(room, f.income * f.military * CONFIG.troopsPerIncome * dt);
+      const troops = Math.min(room, Math.max(0, f.recruitBudget) * CONFIG.troopsPerIncome * dt);
       const cap = this.capitalOf(f);
+      // ... og strekker ikke lønna til, forlater ubetalte soldater hæren (fra basene, størst først)
+      if (f.recruitBudget < 0) this.desert(f, -f.recruitBudget / f.upkeepPer * CONFIG.desertRate * dt);
       // En beleiret hovedstad får bare inn en del av de nye soldatene
       const besieged = cap && this.sieges.some(sg => sg.tile === cap.id);
       if (cap) cap.troops = Math.min(CONFIG.capitalCap, cap.troops + troops * (besieged ? CONFIG.besiegedSupply : 1));
@@ -331,6 +344,23 @@ export class Game {
     this.fieldBattles();
     this.updateSieges(dt);
     this.checkEnd();
+  }
+
+  desert(f, men) {
+    if (men <= 0) return;
+    const mine = this.bases.filter(b => b.owner === f.id && b.troops > 1).sort((a, b) => b.troops - a.troops);
+    let left = men;
+    for (const b of mine) {
+      const take = Math.min(left, (b.troops - 1) * 0.5 + left / mine.length);
+      b.troops -= Math.min(take, b.troops - 1); left -= take;
+      if (left <= 0) break;
+    }
+    f.deserted = (f.deserted || 0) + men - Math.max(0, left);
+    if (f.id === 0 && f.deserted >= 3 && this.time - (f.desertMsg || -99) > 30) {
+      f.desertMsg = this.time;
+      this.emit('💸 Militærbudsjettet strekker ikke til: ubetalte soldater forlater hæren.', 'bad', 0, 'desert');
+      f.deserted = 0;
+    }
   }
 
   // Hovedstaden holder alltid igjen en vakt: minst rallyKeep, eller en andel av hele hæren
